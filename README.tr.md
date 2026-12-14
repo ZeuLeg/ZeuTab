@@ -1,0 +1,32 @@
+# ZeuTab
+
+Her normal Chrome penceresinin en sağında bir gerçek Yeni Sekme sayfasını hazır tutan, gizlilik odaklı tarayıcı eklentisi.
+
+[English](README.md) · [Web sitesi](https://zeutab.zeuleg.dev/) · [Gizlilik politikası](https://zeutab.zeuleg.dev/privacy/)
+
+## Nasıl çalışır?
+
+- En sağda bir gerçek Yeni Sekme sayfası tutar.
+- Bu sekmeden başka bir sayfaya gittiğinizde yeni bir boş sekme hazırlar.
+- Aktif sekmeyi kapattığınızda Yeni Sekme sayfasına dönmenizi sağlar.
+- Arka plandaki sekmeleri kapatırken odağı değiştirmez.
+- Fazladan gerçek Yeni Sekme sayfalarını kapatır.
+
+Ayar, hesap veya özel Yeni Sekme tasarımı gerektirmez. Bu belirli sekme düzenini tercih eden masaüstü Chrome kullanıcıları için geliştirilmiştir.
+
+## Kaynak kodundan kurulum
+
+1. [Kaynak ZIP dosyasını indirin](https://github.com/ZeuLeg/ZeuTab/archive/refs/heads/main.zip) ve çıkarın.
+2. Chrome'da `chrome://extensions` adresini açın.
+3. **Geliştirici modu** seçeneğini etkinleştirin.
+4. **Paketlenmemiş öğe yükle** düğmesini kullanarak `manifest.json` içeren klasörü seçin.
+
+Çalıştırmak için Node.js veya derleme gerekmez. Bu yöntemle yüklenen eklentiyi elle güncellemeniz gerekir. Chrome uzantılar sayfasından devre dışı bırakabilir veya kaldırabilirsiniz.
+
+## Gizlilik
+
+`tabs` izni sekmeleri tanımak ve yönetmek için kullanılır; Chrome geniş kapsamlı bir izin uyarısı gösterebilir. `storage.session` yalnızca geçici sayısal sekme/pencere kurtarma bilgilerini tutar. ZeuTab tarama geçmişini kalıcı olarak saklamaz veya sekme verilerini dışarı göndermez.
+
+## Geliştirme ve destek
+
+[Geliştirme komutları](README.md#development) · [Katkı rehberi](CONTRIBUTING.md) · [Hata bildirimi](https://github.com/ZeuLeg/ZeuTab/issues) · [MIT lisansı](LICENSE)
