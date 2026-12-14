@@ -1,0 +1,10 @@
+{
+  "manifest_version": 3,
+  "name": "ZeuTab Cold Wake Observer",
+  "version": "0.0.1",
+  "permissions": ["tabs", "storage"],
+  "background": {
+    "service_worker": "cold-wake-observer.js",
+    "type": "module"
+  }
+}

@@ -1,0 +1,243 @@
+# ZeuTab Testing Strategy
+
+## Goal
+
+Tests are part of ZeuTab's design. The suite must detect incorrect Chrome assumptions, race conditions, lifecycle/restart failures, ownership mistakes, and behavior-contract regressions before users encounter them.
+
+## Principles
+
+1. Derive tests from `docs/behavior-contract.md`, architecture invariants, real platform evidence, and regression history.
+2. Reproduce integration bugs with a regression first when practical.
+3. Prefer deterministic pure tests for domain logic and real Chrome for platform behavior.
+4. Do not make mocks more convenient than real Chrome.
+5. Keep implementation and adversarial validation perspectives separate where practical.
+6. Use production `MutationOutcomeKind` as the only semantic mutation vocabulary.
+7. Never claim a test passed unless it was actually executed.
+8. If browser event ordering matters, exercise browser/user-level close behavior rather than relying only on extension-initiated `chrome.tabs.remove()`.
+
+## Test layers
+
+### 1. Pure unit / generated tests
+
+Cover:
+
+- anchor classification,
+- reconciliation planning,
+- mutation retry semantics,
+- normalized controller transitions,
+- stale operation/revision behavior,
+- close/focus ambiguity policy,
+- cold-removal recovery transitions.
+
+Generated planner/controller exploration remains deterministic and replayable. `fast-check` is still deferred because the existing finite/generated state exploration provides reproducible counterexamples without adding a dependency; reassess if future asynchronous model-command coverage would materially improve diagnosis.
+
+### 2. Chrome adapter boundary tests
+
+Required coverage includes:
+
+- pure `readWindowSnapshot(windowId)` normalization,
+- bulk structural routing identity,
+- `readWindowBootstrap(windowId)` and `readNormalWindowBootstraps()` using populated live windows,
+- active identity validated separately from the pure structural snapshot,
+- malformed/no/multiple-active live bootstrap failing closed,
+- direct `activateTab` hot-path behavior and returned identity validation,
+- target revalidation before destructive structural mutations,
+- documented transient edit conflict and bounded exhaustion,
+- missing tab/window/fatal mappings,
+- delayed and non-atomic completion cases.
+
+### 3. Controller contract tests
+
+The pure reducer covers:
+
+- active non-anchor close,
+- background close,
+- active anchor close,
+- switch A -> B then close old A,
+- repeated active closes,
+- stale known anchor and one-shot recovery,
+- focus/reconciliation ownership,
+- structural coalescing,
+- stale operation and revision completions,
+- cross-window detach/attach semantics,
+- bootstrap staleness,
+- every canonical mutation outcome,
+- terminal window removal,
+- cold remove before bootstrap identity,
+- matching/mismatching session recovery hint,
+- one post-removal replacement activation,
+- later activation invalidating unresolved cold recovery.
+
+Empirical Chrome order is represented as test input, not encoded as a documented platform guarantee.
+
+### 4. Production controller / effect-runner tests
+
+Exercise the real `WindowController` with deterministic adapter doubles and scheduler control. Preserve the adversarial suites introduced during controller hardening, including:
+
+- lifecycle and stale async completions,
+- focus ownership/supersession,
+- reconciliation scheduling,
+- rejected adapter promises,
+- operation ownership checks around multi-step effects,
+- non-cancellable already-dispatched mutation boundaries.
+
+### 5. Runtime integration tests
+
+`tests/window-controller-runtime.test.js` protects the production cutover boundary:
+
+- one controller per live normal window,
+- active identity seeded from validated bootstrap observation,
+- newer controller-visible activation invalidating stale seed identity,
+- provisional unknown/non-normal windows remaining mutation-inert,
+- late bootstrap completion unable to resurrect a removed window,
+- independent source/destination routing for detach/attach,
+- cold-wake matching session hint reaching the controller rather than bypass focus logic,
+- background and switch-then-close-old avoiding focus theft,
+- replacement activation not erasing a valid remove-first recovery candidate.
+
+The additional cutover-adversarial runtime suite protects malformed-bootstrap retryability, session failure isolation, and removed-window terminality.
+
+### 6. Session recovery tests
+
+`tests/window-controller-session.test.js` verifies that `storage.session` remains lower-authority recovery data while avoiding restart races:
+
+- bootstrap seeding does not overwrite a pre-wake hint,
+- explicit activation advances the hint,
+- per-window operations are serialized,
+- a removal read queued before replacement activation observes the prior hint,
+- window cleanup is ordered.
+
+### 7. Lifecycle tests
+
+Cover full loss of worker globals and rebuild from live observations/session hints:
+
+- cold worker start,
+- existing normal windows,
+- malformed active bootstrap,
+- events during bootstrap,
+- stale seed application,
+- new-window type verification,
+- window removed during bootstrap,
+- multiple windows retaining correct routing identity,
+- worker idle/wake.
+
+Unknown/non-normal windows must not mutate before live type verification.
+
+### 8. Real Chrome event characterization
+
+`npm run test:event-model` runs the warm and cold-wake characterization fixtures plus the real-Chrome worker-harness lifecycle regression.
+
+Required evidence includes:
+
+- browser-level active close,
+- browser-level background close,
+- active anchor close,
+- switch then immediate old-tab close,
+- repeated active closes,
+- within-window/cross-window movement,
+- natural worker idle/wake,
+- cold-wake active close with both persisted prior-active hint and post-removal live active observation.
+
+`docs/chrome-event-model.md` distinguishes official guarantees from empirical drift assertions.
+
+The real-Chrome harness treats service-worker target visibility and extension validity as separate states. A previously registered Manifest V3 worker may legitimately have no current DevTools `service_worker` target while dormant. `findWorker()` is therefore observational only. When a harness-owned operation such as direct extension evaluation actually requires an extension execution context, the harness uses bounded test-only CDP registration discovery plus `ServiceWorker.startWorker(scopeURL)` and then reacquires the worker target. It does not create a synthetic tab as a generic wake mechanism and does not keep the worker alive.
+
+That deliberate execution-context restoration must not be used to prove the lifecycle transition under test. In cold-wake scenarios, the worker is first observed alive, allowed to become naturally idle, and then the browser event under test must make a worker target reappear before any harness-owned extension evaluation occurs. The dedicated worker-lifecycle probe intentionally registers no tab listeners, naturally idles, and protects the distinction between a dormant-but-valid extension and a failed extension load.
+
+CDP reference for the test-only control mechanism: <https://chromedevtools.github.io/devtools-protocol/tot/ServiceWorker/#method-startWorker>.
+
+### 9. Product E2E against production entry point
+
+`npm run test:product-e2e` loads the real unpacked ZeuTab extension and therefore executes `src/background.js` and the production `WindowControllerRuntime` path from the repository tree by default.
+
+Scenarios include:
+
+- startup convergence,
+- moved anchor restoration,
+- duplicate anchor cleanup,
+- anchor navigation replacement,
+- browser-level active non-anchor close,
+- browser-level background close,
+- browser-level switch-then-close-old,
+- natural worker idle followed by browser-level cold active close,
+- browser-level active anchor close,
+- cross-window movement and convergence.
+
+The close tests intentionally use CDP browser-target close where event ordering is part of the behavior under test.
+
+### 10. Packaged release-artifact qualification
+
+`npm run test:release-artifact` qualifies the extension that `npm run package` would distribute rather than treating source-tree product E2E as proof of package correctness.
+
+The release gate:
+
+1. creates the real `zeutab.zip` with the repository packaging command;
+2. requires the archive file set to exactly match the production paths tracked at Git `HEAD` (`manifest.json`, `src/`, `icons/`, `_locales/`);
+3. byte-compares every extracted file with the corresponding `HEAD` blob;
+4. rejects removed pre-cutover runtime modules and development-only material;
+5. validates the packaged manifest, declared assets/locales, and the static runtime import closure rooted at `src/background.js`;
+6. extracts the ZIP into a fresh isolated temporary directory; and
+7. reuses the product E2E with `ZEUTAB_EXTENSION_PATH` pointing to that extracted directory, so a release-artifact run cannot silently fall back to repository runtime files.
+
+Source-tree product E2E and packaged-artifact E2E are intentionally separate evidence layers. The former proves the checked-out production entry path; the latter additionally proves package composition, revision identity, extraction, loadability, and behavior of the artifact contents.
+
+Chrome automation in this repository loads the extracted ZIP directory as an unpacked extension. It does not directly install a Chrome Web Store ZIP/CRX or exercise the Web Store-managed update mechanism. Those lifecycle paths must not be claimed as tested unless future infrastructure can exercise them faithfully without substituting an unpacked reload.
+
+### 11. Stress / future extensions
+
+Useful larger suites include repeated active closes, rapid create/close cycles, repeated cross-window movement, transient edit conflicts, focus supersession storms, and delayed stale-completion storms. Add normal-CI stress only when runtime cost remains reasonable.
+
+## Static verification
+
+Current CI includes:
+
+- package install,
+- icon/package asset check,
+- ESLint,
+- full Jest suite,
+- real-Chrome event characterization,
+- source-tree real-Chrome product E2E,
+- packaged release-artifact validation and real-Chrome product E2E from the isolated extracted release root.
+
+Project-wide TypeScript checking and a repo-wide Prettier gate remain separate baseline/migration decisions rather than being mixed into runtime cleanup.
+
+## Regression policy
+
+Put each confirmed bug in the lowest layer that faithfully reproduces it. If the bug depends on Chrome event/lifecycle behavior, add or update a real-Chrome regression rather than relying only on a mock.
+
+A mocked passing test never substitutes for real Chrome when the architectural assumption is browser-defined.
+
+## Legacy runtime cleanup coverage gate
+
+Deleting a pre-cutover test is allowed only after identifying the behavior it protected and the surviving production-path coverage for the same invariant. Cleanup must not reduce product-contract coverage merely to reduce file count.
+
+For the Issue #27 cleanup, the surviving suite must continue to protect at minimum:
+
+- active-close focus handoff,
+- background-close no-focus-steal behavior,
+- switch-then-close-old behavior,
+- duplicate/move/navigation reconciliation,
+- cross-window movement,
+- transient mutation handling and bounded recovery,
+- restart/cold-wake recovery,
+- stale ownership and stale async completion rejection,
+- removed-window terminality.
+
+The cleanup is not ready for review until all of the following are actually executed and green on the final head:
+
+- `npm run lint`,
+- full Jest suite, including all surviving controller/runtime/adversarial/bootstrap/session coverage,
+- full warm + cold-wake real-Chrome characterization via `npm run test:event-model`,
+- production product E2E via `npm run test:product-e2e`,
+- GitHub Actions CI.
+
+Final diff review must additionally verify:
+
+- `background.js` remains the single synchronous production event entry path,
+- no removed source/test module has a surviving importer or stale current-state documentation reference,
+- structural snapshots remain pure and `reconcile-plan.js` remains the structural-policy source,
+- `window-controller-contract.js` remains transition-policy source and `MutationOutcomeKind` remains canonical,
+- session hints do not bypass the controller or gain authority,
+- ADR 0008 cold-removal policy and ADR 0009 removed-window terminality are unchanged,
+- package scripts and the Web Store package tree contain only current production sources,
+- historical ADRs remain historical rather than being rewritten to hide the migration sequence.

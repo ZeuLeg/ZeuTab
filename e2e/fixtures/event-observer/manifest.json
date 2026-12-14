@@ -1,0 +1,10 @@
+{
+  "manifest_version": 3,
+  "name": "ZeuTab Chrome Event Observer",
+  "version": "0.0.1",
+  "permissions": ["tabs", "storage"],
+  "background": {
+    "service_worker": "zeutab-event-observer.js",
+    "type": "module"
+  }
+}

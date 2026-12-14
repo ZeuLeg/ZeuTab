@@ -1,0 +1,26 @@
+import {
+  CHROME_NEWTAB_INTERNAL_URL,
+  CHROME_NEWTAB_URL,
+} from "./constants.js";
+
+const NEW_TAB_URLS = new Set([
+  CHROME_NEWTAB_URL,
+  CHROME_NEWTAB_INTERNAL_URL,
+]);
+
+function isNewTabUrl(url) {
+  return Boolean(url && NEW_TAB_URLS.has(url));
+}
+
+// A tab is an "anchor" while it shows (or is loading) Chrome's New Tab page.
+// Chrome may expose the public chrome://newtab/ alias or its internal
+// chrome://new-tab-page/ URL depending on browser/version/state.
+// A non-New-Tab pendingUrl means the tab is committing a navigation away,
+// so it no longer counts until that navigation is cancelled.
+export function isAnchorTab(tab) {
+  if (tab.pendingUrl && !isNewTabUrl(tab.pendingUrl)) {
+    return false;
+  }
+
+  return isNewTabUrl(tab.url) || isNewTabUrl(tab.pendingUrl);
+}

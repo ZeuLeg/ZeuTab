@@ -1,0 +1,363 @@
+import assert from "node:assert/strict";
+import path from "node:path";
+import test from "node:test";
+import { fileURLToPath } from "node:url";
+import {
+  activateBrowserTarget,
+  closeBrowserTarget,
+  connectBrowser,
+  createBrowserTarget,
+  getTargets,
+  launchChromeWithExtension,
+  sleep,
+  waitFor,
+} from "./support/chrome-event-harness.mjs";
+
+const __dirname = path.dirname(fileURLToPath(import.meta.url));
+const EXTENSION_PATH = process.env.ZEUTAB_EXTENSION_PATH
+  ? path.resolve(process.env.ZEUTAB_EXTENSION_PATH)
+  : path.resolve(__dirname, "..");
+const NEW_TAB_URL = "chrome://newtab/";
+const NEW_TAB_INTERNAL_URL = "chrome://new-tab-page/";
+const NEW_TAB_URLS = new Set([NEW_TAB_URL, NEW_TAB_INTERNAL_URL]);
+const BACKGROUND_WORKER_PATH = "/src/background.js";
+const syntheticUrl = (name) => `data:text/html,zeutab-${name}`;
+
+async function launchChrome() {
+  const browser = await launchChromeWithExtension({
+    extensionPath: EXTENSION_PATH,
+    workerSuffix: BACKGROUND_WORKER_PATH,
+    profilePrefix: "zeutab-e2e-",
+  });
+
+  try {
+    await waitFor(async () => {
+      const targets = await getTargets(browser.port);
+      return targets.some(
+        (target) => target.type === "page" && NEW_TAB_URLS.has(target.url)
+      );
+    }, "Startup did not expose a New Tab anchor");
+
+    return {
+      browser,
+      driver: {
+        evaluate: (body) =>
+          browser.evaluateWorker(`(async () => { ${body} })()`),
+      },
+      close: browser.close,
+    };
+  } catch (error) {
+    await browser.close();
+    throw error;
+  }
+}
+
+function isAnchor(tab) {
+  if (tab.pendingUrl && !NEW_TAB_URLS.has(tab.pendingUrl)) return false;
+  return NEW_TAB_URLS.has(tab.url) || NEW_TAB_URLS.has(tab.pendingUrl);
+}
+
+async function queryTabs(driver, query = {}) {
+  return driver.evaluate(`
+    const tabs = await chrome.tabs.query(${JSON.stringify(query)});
+    return tabs.map((tab) => ({
+      id: tab.id,
+      windowId: tab.windowId,
+      index: tab.index,
+      url: tab.url,
+      pendingUrl: tab.pendingUrl,
+      active: tab.active,
+      pinned: tab.pinned,
+    }));
+  `);
+}
+
+async function waitForInvariant(driver, windowId) {
+  let lastTabs = [];
+  try {
+    return await waitFor(async () => {
+      const tabs = await queryTabs(driver, { windowId });
+      lastTabs = tabs;
+      const found = tabs.filter(isAnchor);
+      return found.length === 1 && found[0].index === tabs.length - 1
+        ? { id: windowId, tabs }
+        : false;
+    }, `Window ${windowId} did not converge to one rightmost New Tab`);
+  } catch (error) {
+    throw new Error(`${error.message}; tabs=${JSON.stringify(lastTabs)}`);
+  }
+}
+
+async function waitForActiveTab(driver, windowId, tabId) {
+  return waitFor(async () => {
+    const active = (await queryTabs(driver, { windowId, active: true }))[0];
+    return active?.id === tabId ? active : false;
+  }, `Tab ${tabId} did not become active in window ${windowId}`);
+}
+
+async function createUserTab(browser, driver, windowId, name) {
+  const url = syntheticUrl(name);
+  const targetId = await createBrowserTarget(browser.port, url);
+  const tab = await waitFor(async () => {
+    const found = (await queryTabs(driver, { windowId })).find(
+      (candidate) => candidate.url === url
+    );
+    return found || false;
+  }, `Could not resolve browser-created tab ${name}`);
+  return { ...tab, targetId, url };
+}
+
+async function anchorTarget(browser, driver, windowId) {
+  const window = await waitForInvariant(driver, windowId);
+  const anchor = window.tabs.find(isAnchor);
+  const target = await waitFor(async () => {
+    const targets = await getTargets(browser.port);
+    return targets.find(
+      (candidate) =>
+        candidate.type === "page" && NEW_TAB_URLS.has(candidate.url)
+    ) || false;
+  }, "Could not resolve the New Tab browser target");
+  return { anchor, targetId: target.id ?? target.targetId };
+}
+
+test("ZeuTab behavior contract in real Chrome", { timeout: 150000 }, async (t) => {
+  const launched = await launchChrome();
+  t.after(() => launched.close());
+  const { browser, driver } = launched;
+
+  let lastStartupTabs = [];
+  const startupAnchor = await waitFor(async () => {
+    const tabs = await queryTabs(driver);
+    lastStartupTabs = tabs;
+    return tabs.find(isAnchor) || false;
+  }, `Could not resolve the startup anchor through chrome.tabs; tabs=${JSON.stringify(lastStartupTabs)}`);
+  const startupWindowId = startupAnchor.windowId;
+
+  await t.test("reconciles startup and keeps one rightmost anchor", async () => {
+    const window = await waitForInvariant(driver, startupWindowId);
+    assert.equal(window.tabs.filter(isAnchor).length, 1);
+  });
+
+  await t.test("moves the anchor back when it is moved left", async () => {
+    const before = await waitForInvariant(driver, startupWindowId);
+    const anchor = before.tabs.filter(isAnchor)[0];
+    await driver.evaluate(`await chrome.tabs.move(${anchor.id}, { index: 0 }); return true;`);
+    const after = await waitForInvariant(driver, startupWindowId);
+    assert.equal(after.tabs.filter(isAnchor)[0].id, anchor.id);
+  });
+
+  await t.test("removes duplicate New Tabs", async () => {
+    await driver.evaluate(
+      `await chrome.tabs.create({ windowId: ${startupWindowId}, active: false });
+       await chrome.tabs.create({ windowId: ${startupWindowId}, active: false });
+       return true;`
+    );
+    assert.equal((await waitForInvariant(driver, startupWindowId)).tabs.filter(isAnchor).length, 1);
+  });
+
+  await t.test("replaces an anchor that navigates away", async () => {
+    const oldAnchorId = (await waitForInvariant(driver, startupWindowId)).tabs.filter(isAnchor)[0].id;
+    await driver.evaluate(`await chrome.tabs.update(${oldAnchorId}, { url: "about:blank" }); return true;`);
+    const after = await waitForInvariant(driver, startupWindowId);
+    assert.notEqual(after.tabs.filter(isAnchor)[0].id, oldAnchorId);
+  });
+
+  await t.test("focuses the anchor on a browser-level active tab close", async () => {
+    const real = await createUserTab(browser, driver, startupWindowId, "product-active-close");
+    await activateBrowserTarget(browser.port, real.targetId);
+    await waitForActiveTab(driver, startupWindowId, real.id);
+    await closeBrowserTarget(browser.port, real.targetId);
+    await waitFor(async () => {
+      const window = await waitForInvariant(driver, startupWindowId);
+      return window.tabs.filter(isAnchor)[0].active ? true : false;
+    }, "Anchor did not become active after browser-level active close");
+  });
+
+  await t.test("handles repeated browser-level active closes", async () => {
+    for (let index = 0; index < 3; index += 1) {
+      const real = await createUserTab(
+        browser,
+        driver,
+        startupWindowId,
+        `product-repeated-active-close-${index}`
+      );
+      await activateBrowserTarget(browser.port, real.targetId);
+      await waitForActiveTab(driver, startupWindowId, real.id);
+      await closeBrowserTarget(browser.port, real.targetId);
+      await waitFor(async () => {
+        const window = await waitForInvariant(driver, startupWindowId);
+        return window.tabs.filter(isAnchor)[0].active ? true : false;
+      }, `Repeated active close ${index} did not focus the anchor`);
+    }
+  });
+
+  await t.test("does not steal focus on a browser-level background close", async () => {
+    const background = await createUserTab(
+      browser,
+      driver,
+      startupWindowId,
+      "product-background-close"
+    );
+    const active = await createUserTab(
+      browser,
+      driver,
+      startupWindowId,
+      "product-background-active"
+    );
+    await activateBrowserTarget(browser.port, active.targetId);
+    await waitForActiveTab(driver, startupWindowId, active.id);
+    await closeBrowserTarget(browser.port, background.targetId);
+    await sleep(300);
+    const activeId = (await queryTabs(driver, {
+      windowId: startupWindowId,
+      active: true,
+    }))[0]?.id;
+    assert.equal(activeId, active.id);
+    await closeBrowserTarget(browser.port, active.targetId);
+    await waitForInvariant(driver, startupWindowId);
+  });
+
+  await t.test("switch then browser-close old tab preserves the explicit new active tab", async () => {
+    const oldTab = await createUserTab(browser, driver, startupWindowId, "product-switch-old");
+    const newTab = await createUserTab(browser, driver, startupWindowId, "product-switch-new");
+    await activateBrowserTarget(browser.port, oldTab.targetId);
+    await waitForActiveTab(driver, startupWindowId, oldTab.id);
+
+    const connection = await connectBrowser(browser.port);
+    try {
+      await connection.send("Target.activateTarget", { targetId: newTab.targetId });
+      await connection.send("Target.closeTarget", { targetId: oldTab.targetId });
+    } finally {
+      connection.close();
+    }
+
+    await waitForActiveTab(driver, startupWindowId, newTab.id);
+    await sleep(200);
+    assert.equal(
+      (await queryTabs(driver, { windowId: startupWindowId, active: true }))[0]?.id,
+      newTab.id
+    );
+    await closeBrowserTarget(browser.port, newTab.targetId);
+    await waitForInvariant(driver, startupWindowId);
+  });
+
+  await t.test("recovers an active close after the service worker naturally idles", async () => {
+    const real = await createUserTab(browser, driver, startupWindowId, "product-cold-active-close");
+    await activateBrowserTarget(browser.port, real.targetId);
+    await waitForActiveTab(driver, startupWindowId, real.id);
+
+    // Touch the worker after activation so the activation hint write has
+    // completed before we wait for a genuine MV3 idle termination.
+    await driver.evaluate("return true;");
+    await waitFor(
+      async () =>
+        !(await getTargets(browser.port)).some(
+          (target) =>
+            target.type === "service_worker" &&
+            target.url.endsWith(BACKGROUND_WORKER_PATH)
+        ),
+      "ZeuTab worker did not become idle before cold active close",
+      45000
+    );
+
+    await closeBrowserTarget(browser.port, real.targetId);
+    await browser.findWorker(5000);
+    await waitFor(async () => {
+      const window = await waitForInvariant(driver, startupWindowId);
+      return window.tabs.filter(isAnchor)[0].active ? true : false;
+    }, "Cold-wake active close did not focus the anchor", 10000);
+  });
+
+  await t.test("active anchor close recovers through the controller", async () => {
+    const { anchor, targetId } = await anchorTarget(browser, driver, startupWindowId);
+    await activateBrowserTarget(browser.port, targetId);
+    await waitForActiveTab(driver, startupWindowId, anchor.id);
+    await closeBrowserTarget(browser.port, targetId);
+    await waitFor(async () => {
+      const after = await waitForInvariant(driver, startupWindowId);
+      const replacement = after.tabs.find(isAnchor);
+      return replacement.id !== anchor.id && replacement.active ? true : false;
+    }, "Replacement anchor did not become active after active-anchor close");
+  });
+
+  await t.test("closes an orphaned anchor window after moving its last content tab back", async () => {
+    const moved = await driver.evaluate(
+      'const win = await chrome.windows.create({ url: "data:text/html,zeutab-detached-window", focused: false }); return { windowId: win.id, tabId: win.tabs[0].id };'
+    );
+    await waitForInvariant(driver, moved.windowId);
+    await driver.evaluate(
+      `await chrome.tabs.move(${moved.tabId}, { windowId: ${startupWindowId}, index: 0 }); return true;`
+    );
+    await waitFor(async () => driver.evaluate(
+      `try { await chrome.windows.get(${moved.windowId}); return false; } catch (error) { return String(error.message).includes("No window with id:"); }`
+    ), "Orphaned detached window remained open");
+    const source = await waitForInvariant(driver, startupWindowId);
+    assert.ok(source.tabs.some((tab) => tab.id === moved.tabId));
+  });
+
+  await t.test("cleans up after Chrome temporarily rejects edits during dragging", async () => {
+    const moved = await driver.evaluate(
+      'const win = await chrome.windows.create({ url: "data:text/html,zeutab-drag-conflict", focused: false }); return { windowId: win.id, tabId: win.tabs[0].id };'
+    );
+    await waitForInvariant(driver, moved.windowId);
+
+    await driver.evaluate(`
+      globalThis.__zeutabOriginalRemove = chrome.tabs.remove.bind(chrome.tabs);
+      globalThis.__zeutabForcedDragErrors = 0;
+      chrome.tabs.remove = async (...args) => {
+        globalThis.__zeutabForcedDragErrors += 1;
+        if (globalThis.__zeutabForcedDragErrors <= 4) {
+          throw new Error("Tabs cannot be edited right now (user may be dragging a tab).");
+        }
+        return globalThis.__zeutabOriginalRemove(...args);
+      };
+      return true;
+    `);
+
+    try {
+      await driver.evaluate(
+        `await chrome.tabs.move(${moved.tabId}, { windowId: ${startupWindowId}, index: 0 }); return true;`
+      );
+      await waitFor(async () => driver.evaluate(
+        `try { await chrome.windows.get(${moved.windowId}); return false; } catch (error) { return String(error.message).includes("No window with id:"); }`
+      ), "Orphaned window remained after the documented drag-edit conflict");
+      const blocked = await driver.evaluate('return globalThis.__zeutabForcedDragErrors;');
+      assert.ok(blocked >= 5, "The test did not exercise the second cleanup round");
+    } finally {
+      await driver.evaluate(`
+        if (globalThis.__zeutabOriginalRemove) {
+          chrome.tabs.remove = globalThis.__zeutabOriginalRemove;
+        }
+        delete globalThis.__zeutabOriginalRemove;
+        delete globalThis.__zeutabForcedDragErrors;
+        return true;
+      `);
+    }
+  });
+
+  await t.test("preserves an intentionally opened New Tab-only window", async () => {
+    const id = await driver.evaluate(
+      'const win = await chrome.windows.create({ url: "chrome://newtab/", focused: false }); return win.id;'
+    );
+    await waitForInvariant(driver, id);
+    await sleep(250);
+    assert.equal(await driver.evaluate(
+      `const win = await chrome.windows.get(${id}); return win.id;`
+    ), id);
+    await driver.evaluate(`await chrome.windows.remove(${id}); return true;`);
+  });
+
+  await t.test("reconciles both windows after a cross-window move", async () => {
+    const secondWindowId = await driver.evaluate(
+      'const win = await chrome.windows.create({ url: "about:blank", focused: false }); return win.id;'
+    );
+    await waitForInvariant(driver, secondWindowId);
+    const firstAnchorId = (await waitForInvariant(driver, startupWindowId)).tabs.filter(isAnchor)[0].id;
+    await driver.evaluate(
+      `await chrome.tabs.move(${firstAnchorId}, { windowId: ${secondWindowId}, index: 0 }); return true;`
+    );
+    await waitForInvariant(driver, startupWindowId);
+    await waitForInvariant(driver, secondWindowId);
+    await driver.evaluate(`await chrome.windows.remove(${secondWindowId}); return true;`);
+  });
+});

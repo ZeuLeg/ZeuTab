@@ -1,0 +1,407 @@
+import { isAnchorTab } from "./anchor.js";
+import { NORMAL_WINDOW_TYPE } from "./constants.js";
+import { MutationOutcomeKind } from "./tab-mutation-policy.js";
+import { createWindowController } from "./window-controller.js";
+import {
+  ControllerEventKind,
+  ControllerPhase,
+} from "./window-controller-contract.js";
+
+function ignorePromise(promise, logger, message) {
+  void promise.catch((error) => logger.warn(message, error?.message ?? error));
+}
+
+export function createWindowControllerRuntime({
+  adapter,
+  sessionStore,
+  logger = console,
+  schedule,
+}) {
+  if (!adapter || typeof adapter !== "object") {
+    throw new TypeError("WindowController runtime requires an adapter");
+  }
+  for (const method of ["readNormalWindowBootstraps", "readWindowBootstrap"]) {
+    if (typeof adapter[method] !== "function") {
+      throw new TypeError(`WindowController runtime adapter is missing ${method}()`);
+    }
+  }
+  for (const method of [
+    "readActiveTabHint",
+    "seedActiveTabHint",
+    "writeActiveTabHint",
+    "clearWindow",
+  ]) {
+    if (typeof sessionStore?.[method] !== "function") {
+      throw new TypeError(`WindowController runtime session store is missing ${method}()`);
+    }
+  }
+
+  const records = new Map();
+  // A detach can be delivered while Chrome still forbids tab edits during
+  // dragging. Complete source-window cleanup only after its matching attach.
+  const pendingMovedTabSources = new Map();
+  // Chrome documents window ids as unique for the browser session. Once an
+  // onRemoved id is observed, later queued work for that id is stale within
+  // this worker lifetime and must not recreate controller/session state.
+  const removedWindowIds = new Set();
+  let bootstrapPromise = null;
+  let bootstrapCompleted = false;
+
+  function createRecord(windowId) {
+    const controller = createWindowController({
+      windowId,
+      adapter,
+      ...(schedule ? { schedule } : {}),
+    });
+    const record = {
+      controller,
+      verified: false,
+      validationToken: null,
+      validationPromise: null,
+    };
+    records.set(windowId, record);
+    return record;
+  }
+
+  function getOrCreateRecord(windowId) {
+    if (!Number.isInteger(windowId) || removedWindowIds.has(windowId)) return null;
+    return records.get(windowId) ?? createRecord(windowId);
+  }
+
+  function discardRecord(windowId, record) {
+    if (records.get(windowId) !== record) return;
+    record.controller.dispatch({ kind: ControllerEventKind.WINDOW_REMOVED });
+    records.delete(windowId);
+    record.validationToken = null;
+    record.validationPromise = null;
+  }
+
+  function seedVerifiedRecord(windowId, record, bootstrap, observedRevision) {
+    if (records.get(windowId) !== record || record.verified) return false;
+    if (
+      bootstrap?.snapshot?.windowType !== NORMAL_WINDOW_TYPE ||
+      !Number.isInteger(bootstrap?.activeTabId)
+    ) {
+      if (bootstrap?.snapshot?.windowType !== NORMAL_WINDOW_TYPE) {
+        discardRecord(windowId, record);
+      }
+      return false;
+    }
+
+    record.verified = true;
+    record.validationToken = null;
+    record.controller.dispatch({
+      kind: ControllerEventKind.BOOTSTRAP_SEEDED,
+      observedRevision,
+      activeTabId: bootstrap.activeTabId,
+      anchorTabId: null,
+    });
+    ignorePromise(
+      sessionStore.seedActiveTabHint(windowId, bootstrap.activeTabId),
+      logger,
+      "ZeuTab session seed failed:"
+    );
+    return true;
+  }
+
+  function ensureWindowValidated(windowId, record = getOrCreateRecord(windowId)) {
+    if (!record || record.verified) return Promise.resolve(record?.verified ?? false);
+    if (record.validationPromise) return record.validationPromise;
+
+    const observedRevision = record.controller.getState().eventRevision;
+    const token = {};
+    record.validationToken = token;
+    const validationPromise = Promise.resolve(adapter.readWindowBootstrap(windowId))
+      .then((result) => {
+        if (
+          records.get(windowId) !== record ||
+          record.validationToken !== token ||
+          record.verified
+        ) {
+          return record.verified;
+        }
+        if (result?.kind === MutationOutcomeKind.WINDOW_GONE) {
+          discardRecord(windowId, record);
+          return false;
+        }
+        if (result?.kind !== MutationOutcomeKind.SUCCESS) {
+          logger.warn("ZeuTab window bootstrap failed:", windowId, result?.kind);
+          return false;
+        }
+        return seedVerifiedRecord(windowId, record, result, observedRevision);
+      })
+      .catch((error) => {
+        if (records.get(windowId) === record) {
+          logger.warn("ZeuTab window bootstrap failed:", error?.message ?? error);
+        }
+        return false;
+      })
+      .finally(() => {
+        if (records.get(windowId) === record && record.validationToken === token) {
+          record.validationToken = null;
+          record.validationPromise = null;
+        }
+      });
+    record.validationPromise = validationPromise;
+    return validationPromise;
+  }
+
+  function route(windowId, event, { validate = true } = {}) {
+    const record = getOrCreateRecord(windowId);
+    if (!record) return null;
+    const result = record.controller.dispatch(event);
+    if (validate && !record.verified) void ensureWindowValidated(windowId, record);
+    return result;
+  }
+
+  function bootstrapAllWindows() {
+    if (bootstrapCompleted) return Promise.resolve();
+    if (bootstrapPromise) return bootstrapPromise;
+
+    const observedRevisions = new Map(
+      [...records].map(([windowId, record]) => [
+        windowId,
+        record.controller.getState().eventRevision,
+      ])
+    );
+
+    bootstrapPromise = Promise.resolve(adapter.readNormalWindowBootstraps())
+      .then((result) => {
+        if (result?.kind !== MutationOutcomeKind.SUCCESS) {
+          logger.warn("ZeuTab global bootstrap failed:", result?.kind);
+          return;
+        }
+        if (!Array.isArray(result.windowBootstraps)) {
+          logger.warn("ZeuTab global bootstrap failed: malformed result");
+          return;
+        }
+
+        let malformedEntry = false;
+        for (const bootstrap of result.windowBootstraps) {
+          const { windowId } = bootstrap ?? {};
+          if (
+            !Number.isInteger(windowId) ||
+            !Number.isInteger(bootstrap?.activeTabId) ||
+            bootstrap?.snapshot?.windowType !== NORMAL_WINDOW_TYPE
+          ) {
+            malformedEntry = true;
+            continue;
+          }
+          const record = getOrCreateRecord(windowId);
+          if (!record) continue;
+          const observedRevision = observedRevisions.get(windowId) ?? 0;
+          seedVerifiedRecord(windowId, record, bootstrap, observedRevision);
+        }
+        if (malformedEntry) {
+          logger.warn("ZeuTab global bootstrap failed: malformed entry");
+          return;
+        }
+        bootstrapCompleted = true;
+      })
+      .catch((error) => {
+        logger.warn("ZeuTab global bootstrap failed:", error?.message ?? error);
+      })
+      .finally(() => {
+        bootstrapPromise = null;
+      });
+
+    return bootstrapPromise;
+  }
+
+  function handleActivated(activeInfo) {
+    if (!Number.isInteger(activeInfo?.windowId) || !Number.isInteger(activeInfo?.tabId)) {
+      return;
+    }
+    const routed = route(activeInfo.windowId, {
+      kind: ControllerEventKind.TAB_ACTIVATED,
+      tabId: activeInfo.tabId,
+    });
+    if (!routed) return;
+    ignorePromise(
+      sessionStore.writeActiveTabHint(activeInfo.windowId, activeInfo.tabId),
+      logger,
+      "ZeuTab session activation write failed:"
+    );
+  }
+
+  async function handleRemoved(tabId, removeInfo) {
+    if (!Number.isInteger(tabId) || !Number.isInteger(removeInfo?.windowId)) return;
+    const windowId = removeInfo.windowId;
+    const record = records.get(windowId) ?? getOrCreateRecord(windowId);
+    if (!record) return;
+
+    record.controller.dispatch({
+      kind: ControllerEventKind.TAB_REMOVED,
+      tabId,
+      isWindowClosing: Boolean(removeInfo.isWindowClosing),
+    });
+
+    if (removeInfo.isWindowClosing) {
+      if (!record.verified) void ensureWindowValidated(windowId, record);
+      return;
+    }
+
+    const pendingColdRemoval =
+      record.controller.getState().pendingColdRemoval?.tabId === tabId;
+    if (!pendingColdRemoval) {
+      if (!record.verified) void ensureWindowValidated(windowId, record);
+      return;
+    }
+
+    // Queue the recovery-hint read before later onActivated writes. The hint is
+    // never proof of causality; only the controller may combine it with its
+    // remove-first history after live normal-window validation. This also covers
+    // the wake race where post-removal bootstrap completes before onRemoved is
+    // delivered: seed-only active identity has activationRevision === 0.
+    const hintPromise = sessionStore.readActiveTabHint(windowId).catch((error) => {
+      logger.warn("ZeuTab session recovery read failed:", error?.message ?? error);
+      return null;
+    });
+    const validationPromise = ensureWindowValidated(windowId, record);
+    const [hint] = await Promise.all([hintPromise, validationPromise]);
+    if (
+      records.get(windowId) === record &&
+      record.verified &&
+      record.controller.getState().phase === ControllerPhase.READY
+    ) {
+      record.controller.dispatch({
+        kind: ControllerEventKind.COLD_REMOVAL_HINT,
+        tabId,
+        matches: hint === tabId,
+      });
+    }
+  }
+
+  function handleCreated(tab) {
+    if (!Number.isInteger(tab?.windowId)) return;
+    route(tab.windowId, { kind: ControllerEventKind.TAB_CREATED });
+  }
+
+  function handleUpdated(tabId, _changeInfo, tab) {
+    if (!Number.isInteger(tabId) || !Number.isInteger(tab?.windowId)) return;
+    route(tab.windowId, {
+      kind: ControllerEventKind.TAB_UPDATED,
+      tabId,
+      anchorStatus: isAnchorTab(tab) ? "anchor" : "not-anchor",
+    });
+  }
+
+  function handleMoved(_tabId, moveInfo) {
+    if (!Number.isInteger(moveInfo?.windowId)) return;
+    route(moveInfo.windowId, { kind: ControllerEventKind.TAB_MOVED });
+  }
+
+  function handleDetached(tabId, detachInfo) {
+    if (!Number.isInteger(tabId) || !Number.isInteger(detachInfo?.oldWindowId)) return;
+    const windowId = detachInfo.oldWindowId;
+    const record = records.get(windowId);
+    const detachedWasKnownAnchor =
+      record?.verified === true &&
+      record.controller.getState().anchorTabId === tabId;
+
+    route(windowId, {
+      kind: ControllerEventKind.TAB_DETACHED,
+      tabId,
+    });
+
+    // Do not perform a destructive mutation while the user is still dragging.
+    // A newly created window can still be awaiting live type validation here.
+    const sourceRecord = records.get(windowId);
+    if (
+      !detachedWasKnownAnchor &&
+      sourceRecord &&
+      typeof adapter.readTabAnchorStatus === "function" &&
+      typeof adapter.removeOrphanedAnchor === "function"
+    ) {
+      pendingMovedTabSources.set(tabId, { windowId, sourceRecord });
+    }
+  }
+
+  function handleAttached(tabId, attachInfo) {
+    if (!Number.isInteger(tabId) || !Number.isInteger(attachInfo?.newWindowId)) return;
+    route(attachInfo.newWindowId, {
+      kind: ControllerEventKind.TAB_ATTACHED,
+      tabId,
+    });
+
+    const pending = pendingMovedTabSources.get(tabId);
+    if (!pending) return;
+    pendingMovedTabSources.delete(tabId);
+    const { windowId, sourceRecord } = pending;
+    if (windowId === attachInfo.newWindowId) return;
+
+    ignorePromise(
+      (async () => {
+        // Moving an anchor itself is not a reason to close a New Tab window.
+        // This live check also covers detach events from unseeded windows.
+        const moved = await adapter.readTabAnchorStatus(tabId);
+        if (
+          moved?.kind !== MutationOutcomeKind.SUCCESS ||
+          moved.isAnchor !== false ||
+          moved.windowId !== attachInfo.newWindowId ||
+          records.get(windowId) !== sourceRecord
+        ) {
+          return;
+        }
+
+        const verified = await ensureWindowValidated(windowId, sourceRecord);
+        if (!verified || records.get(windowId) !== sourceRecord) return;
+
+        // The adapter checks the actual source window (normal + sole anchor)
+        // before removing anything. Do not infer emptiness from event history.
+        const result = await adapter.removeOrphanedAnchor(windowId);
+        if (
+          result?.kind === MutationOutcomeKind.TRANSIENT_EXHAUSTED &&
+          records.get(windowId) === sourceRecord
+        ) {
+          // One more bounded round for the documented drag-edit restriction;
+          // never create an unbounded retry loop or remove the whole window.
+          await adapter.removeOrphanedAnchor(windowId);
+        }
+      })(),
+      logger,
+      "ZeuTab orphan-window cleanup failed:"
+    );
+  }
+
+  function handleWindowCreated(window) {
+    if (!Number.isInteger(window?.id) || window.type !== NORMAL_WINDOW_TYPE) return;
+    const record = getOrCreateRecord(window.id);
+    void ensureWindowValidated(window.id, record);
+  }
+
+  function handleWindowRemoved(windowId) {
+    if (!Number.isInteger(windowId)) return;
+    for (const [tabId, pending] of pendingMovedTabSources) {
+      if (pending.windowId === windowId) pendingMovedTabSources.delete(tabId);
+    }
+    removedWindowIds.add(windowId);
+    const record = records.get(windowId);
+    if (record) discardRecord(windowId, record);
+    ignorePromise(
+      sessionStore.clearWindow(windowId),
+      logger,
+      "ZeuTab session cleanup failed:"
+    );
+  }
+
+  return Object.freeze({
+    bootstrapAllWindows,
+    handleActivated,
+    handleRemoved,
+    handleCreated,
+    handleUpdated,
+    handleMoved,
+    handleDetached,
+    handleAttached,
+    handleWindowCreated,
+    handleWindowRemoved,
+    hasController(windowId) {
+      return records.get(windowId)?.verified === true;
+    },
+    getControllerState(windowId) {
+      const record = records.get(windowId);
+      return record?.verified ? record.controller.getState() : undefined;
+    },
+  });
+}

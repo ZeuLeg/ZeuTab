@@ -1,0 +1,479 @@
+import { isAnchorTab } from "./anchor.js";
+import { CHROME_NEWTAB_URL, NORMAL_WINDOW_TYPE } from "./constants.js";
+import {
+  DEFAULT_TAB_MUTATION_RETRY_POLICY,
+  MutationOutcomeKind,
+  runTabMutationWithRetry,
+} from "./tab-mutation-policy.js";
+
+const MISSING_TAB_ERROR_FRAGMENT = "No tab with id:";
+const MISSING_WINDOW_ERROR_FRAGMENT = "No window with id:";
+
+class SemanticMutationError extends Error {
+  constructor(kind) {
+    super(kind);
+    this.kind = kind;
+  }
+}
+
+function errorMessage(error) {
+  if (typeof error === "string") return error;
+  if (typeof error?.message === "string") return error.message;
+  return String(error ?? "");
+}
+
+function isMissingTabError(error) {
+  return errorMessage(error).includes(MISSING_TAB_ERROR_FRAGMENT);
+}
+
+function isMissingWindowError(error) {
+  return errorMessage(error).includes(MISSING_WINDOW_ERROR_FRAGMENT);
+}
+
+function outcome(kind, details = {}) {
+  return { ...details, kind };
+}
+
+function fatal(reason, details = {}) {
+  return outcome(MutationOutcomeKind.FATAL, { ...details, reason });
+}
+
+function compareNormalizedTabs(left, right) {
+  return left.index - right.index || left.id - right.id;
+}
+
+function assertLiveWindowShape(liveWindow, expectedWindowId) {
+  if (!liveWindow || typeof liveWindow !== "object") {
+    throw new TypeError("Chrome window snapshot is missing");
+  }
+  if (!Number.isInteger(liveWindow.id)) {
+    throw new TypeError("Chrome window snapshot has no integer id");
+  }
+  if (
+    expectedWindowId !== undefined &&
+    liveWindow.id !== expectedWindowId
+  ) {
+    throw new TypeError("Chrome window snapshot id does not match the request");
+  }
+  if (typeof liveWindow.type !== "string") {
+    throw new TypeError("Chrome window snapshot has no window type");
+  }
+  if (!Array.isArray(liveWindow.tabs)) {
+    throw new TypeError("Chrome window snapshot was not populated with tabs");
+  }
+}
+
+export function normalizeWindowSnapshot(liveWindow, expectedWindowId) {
+  assertLiveWindowShape(liveWindow, expectedWindowId);
+
+  const seenIds = new Set();
+  const seenIndexes = new Set();
+  const tabs = liveWindow.tabs.map((tab) => {
+    if (!tab || typeof tab !== "object") {
+      throw new TypeError("Chrome tab snapshot is missing");
+    }
+    if (!Number.isInteger(tab.id)) {
+      throw new TypeError("Chrome tab snapshot has no integer id");
+    }
+    if (!Number.isInteger(tab.index) || tab.index < 0) {
+      throw new TypeError("Chrome tab snapshot has an invalid index");
+    }
+    if (tab.windowId !== liveWindow.id) {
+      throw new TypeError("Chrome tab snapshot belongs to a different window");
+    }
+    if (seenIds.has(tab.id)) {
+      throw new TypeError("Chrome window snapshot contains a duplicate tab id");
+    }
+    if (seenIndexes.has(tab.index)) {
+      throw new TypeError("Chrome window snapshot contains a duplicate tab index");
+    }
+    seenIds.add(tab.id);
+    seenIndexes.add(tab.index);
+
+    return {
+      id: tab.id,
+      index: tab.index,
+      isAnchor: isAnchorTab(tab),
+    };
+  });
+
+  tabs.sort(compareNormalizedTabs);
+  for (const [position, tab] of tabs.entries()) {
+    if (tab.index !== position) {
+      throw new TypeError("Chrome window snapshot has non-contiguous tab indexes");
+    }
+  }
+
+  return {
+    windowType: liveWindow.type,
+    tabs,
+  };
+}
+
+export function normalizeWindowBootstrap(liveWindow, expectedWindowId) {
+  const snapshot = normalizeWindowSnapshot(liveWindow, expectedWindowId);
+  const activeTabs = liveWindow.tabs.filter((tab) => tab.active === true);
+  if (activeTabs.length !== 1 || !Number.isInteger(activeTabs[0]?.id)) {
+    throw new TypeError("Chrome window bootstrap has no unique active tab");
+  }
+  return { activeTabId: activeTabs[0].id, snapshot };
+}
+
+function stripMutationValue(result, details = {}) {
+  if (result.kind === MutationOutcomeKind.SUCCESS) {
+    return outcome(MutationOutcomeKind.SUCCESS, {
+      attempts: result.attempts,
+      ...details,
+    });
+  }
+  return result;
+}
+
+function validateReturnedTab(result, { windowId, tabId, includeTabId = false }) {
+  if (result.kind !== MutationOutcomeKind.SUCCESS) return result;
+
+  const returnedTab = result.value;
+  if (
+    !returnedTab ||
+    typeof returnedTab !== "object" ||
+    !Number.isInteger(returnedTab.id) ||
+    !Number.isInteger(returnedTab.windowId)
+  ) {
+    return fatal("invalid-mutation-result", { attempts: result.attempts });
+  }
+
+  if (tabId !== undefined && returnedTab.id !== tabId) {
+    return outcome(MutationOutcomeKind.TAB_GONE, {
+      attempts: result.attempts,
+      reason: "unexpected-tab-id",
+    });
+  }
+
+  if (returnedTab.windowId !== windowId) {
+    return outcome(MutationOutcomeKind.TAB_GONE, {
+      attempts: result.attempts,
+      reason: "tab-not-in-window",
+    });
+  }
+
+  return stripMutationValue(
+    result,
+    includeTabId ? { tabId: returnedTab.id } : undefined
+  );
+}
+
+export function createChromeAdapter(options = {}) {
+  const {
+    chromeApi = globalThis.chrome,
+    retryPolicy = DEFAULT_TAB_MUTATION_RETRY_POLICY,
+    sleep,
+  } = options;
+
+  if (!chromeApi?.tabs || !chromeApi?.windows) {
+    throw new TypeError("Chrome adapter requires chrome.tabs and chrome.windows");
+  }
+
+  async function inspectWindow(windowId) {
+    try {
+      const liveWindow = await chromeApi.windows.get(windowId);
+      if (!liveWindow || liveWindow.id !== windowId) {
+        return fatal("invalid-live-window");
+      }
+      return { kind: MutationOutcomeKind.SUCCESS, window: liveWindow };
+    } catch (error) {
+      if (isMissingWindowError(error)) {
+        return outcome(MutationOutcomeKind.WINDOW_GONE);
+      }
+      return fatal("window-read-failed");
+    }
+  }
+
+  async function inspectTab(tabId) {
+    try {
+      const tab = await chromeApi.tabs.get(tabId);
+      if (!tab || tab.id !== tabId || !Number.isInteger(tab.windowId)) {
+        return fatal("invalid-live-tab");
+      }
+      return { kind: MutationOutcomeKind.SUCCESS, tab };
+    } catch (error) {
+      if (isMissingTabError(error)) return outcome(MutationOutcomeKind.TAB_GONE);
+      return fatal("tab-read-failed");
+    }
+  }
+
+  async function validateDestructiveTargets(windowId, tabIds) {
+    const windowResult = await inspectWindow(windowId);
+    if (windowResult.kind !== MutationOutcomeKind.SUCCESS) return windowResult;
+    if (windowResult.window.type !== NORMAL_WINDOW_TYPE) {
+      return fatal("non-normal-window");
+    }
+
+    for (const tabId of tabIds) {
+      const tabResult = await inspectTab(tabId);
+      if (tabResult.kind === MutationOutcomeKind.TAB_GONE) {
+        const currentWindow = await inspectWindow(windowId);
+        if (currentWindow.kind !== MutationOutcomeKind.SUCCESS) return currentWindow;
+        return tabResult;
+      }
+      if (tabResult.kind !== MutationOutcomeKind.SUCCESS) return tabResult;
+      if (tabResult.tab.windowId !== windowId) {
+        return outcome(MutationOutcomeKind.TAB_GONE, {
+          reason: "tab-not-in-window",
+        });
+      }
+    }
+
+    return outcome(MutationOutcomeKind.SUCCESS);
+  }
+
+  async function classifyMutationFailure(error, { windowId, tabIds = [] }) {
+    if (error instanceof SemanticMutationError) return error.kind;
+    if (isMissingWindowError(error)) return MutationOutcomeKind.WINDOW_GONE;
+
+    const windowResult = await inspectWindow(windowId);
+    if (windowResult.kind === MutationOutcomeKind.WINDOW_GONE) {
+      return MutationOutcomeKind.WINDOW_GONE;
+    }
+    if (windowResult.kind !== MutationOutcomeKind.SUCCESS) {
+      return MutationOutcomeKind.FATAL;
+    }
+
+    if (isMissingTabError(error)) return MutationOutcomeKind.TAB_GONE;
+
+    for (const tabId of tabIds) {
+      const tabResult = await inspectTab(tabId);
+      if (tabResult.kind === MutationOutcomeKind.TAB_GONE) {
+        return MutationOutcomeKind.TAB_GONE;
+      }
+      if (tabResult.kind !== MutationOutcomeKind.SUCCESS) {
+        return MutationOutcomeKind.FATAL;
+      }
+      if (tabResult.tab.windowId !== windowId) {
+        return MutationOutcomeKind.TAB_GONE;
+      }
+    }
+
+    return MutationOutcomeKind.FATAL;
+  }
+
+  function runMutation(operation, context) {
+    return runTabMutationWithRetry(operation, {
+      ...retryPolicy,
+      ...(sleep ? { sleep } : {}),
+      classifyTerminalError: (error) =>
+        classifyMutationFailure(error, context),
+    });
+  }
+
+  async function requireDestructiveTargets(windowId, tabIds) {
+    const validation = await validateDestructiveTargets(windowId, tabIds);
+    if (validation.kind !== MutationOutcomeKind.SUCCESS) {
+      throw new SemanticMutationError(validation.kind);
+    }
+  }
+
+  async function readWindowSnapshot(windowId) {
+    try {
+      const liveWindow = await chromeApi.windows.get(windowId, { populate: true });
+      return outcome(MutationOutcomeKind.SUCCESS, {
+        snapshot: normalizeWindowSnapshot(liveWindow, windowId),
+      });
+    } catch (error) {
+      if (isMissingWindowError(error)) return outcome(MutationOutcomeKind.WINDOW_GONE);
+      return fatal("snapshot-read-failed");
+    }
+  }
+
+  // Read the moved tab after onAttached. A New Tab being moved must not
+  // trigger cleanup of an intentionally empty source window, even when its
+  // controller has not finished discovering the anchor identity.
+  async function readTabAnchorStatus(tabId) {
+    const result = await inspectTab(tabId);
+    if (result.kind !== MutationOutcomeKind.SUCCESS) return result;
+    return outcome(MutationOutcomeKind.SUCCESS, {
+      isAnchor: isAnchorTab(result.tab),
+      windowId: result.tab.windowId,
+    });
+  }
+
+  async function readNormalWindowSnapshots() {
+    try {
+      const liveWindows = await chromeApi.windows.getAll({
+        populate: true,
+        windowTypes: [NORMAL_WINDOW_TYPE],
+      });
+      const windowSnapshots = liveWindows.map((liveWindow) => {
+        if (!Number.isInteger(liveWindow?.id)) {
+          throw new TypeError("Chrome window snapshot has no integer id");
+        }
+        return {
+          windowId: liveWindow.id,
+          snapshot: normalizeWindowSnapshot(liveWindow, liveWindow.id),
+        };
+      });
+      return outcome(MutationOutcomeKind.SUCCESS, { windowSnapshots });
+    } catch {
+      return fatal("snapshot-read-failed");
+    }
+  }
+
+  async function readWindowBootstrap(windowId) {
+    try {
+      const liveWindow = await chromeApi.windows.get(windowId, { populate: true });
+      return outcome(
+        MutationOutcomeKind.SUCCESS,
+        normalizeWindowBootstrap(liveWindow, windowId)
+      );
+    } catch (error) {
+      if (isMissingWindowError(error)) return outcome(MutationOutcomeKind.WINDOW_GONE);
+      return fatal("bootstrap-read-failed");
+    }
+  }
+
+  async function readNormalWindowBootstraps() {
+    try {
+      const liveWindows = await chromeApi.windows.getAll({
+        populate: true,
+        windowTypes: [NORMAL_WINDOW_TYPE],
+      });
+      const windowBootstraps = liveWindows.map((liveWindow) => {
+        if (!Number.isInteger(liveWindow?.id)) {
+          throw new TypeError("Chrome window bootstrap has no integer id");
+        }
+        return {
+          windowId: liveWindow.id,
+          ...normalizeWindowBootstrap(liveWindow, liveWindow.id),
+        };
+      });
+      return outcome(MutationOutcomeKind.SUCCESS, { windowBootstraps });
+    } catch {
+      return fatal("bootstrap-read-failed");
+    }
+  }
+
+  async function createRightmostAnchor(windowId, { active = false } = {}) {
+    const result = await runMutation(
+      async () => {
+        const snapshotResult = await readWindowSnapshot(windowId);
+        if (snapshotResult.kind !== MutationOutcomeKind.SUCCESS) {
+          throw new SemanticMutationError(snapshotResult.kind);
+        }
+        if (snapshotResult.snapshot.windowType !== NORMAL_WINDOW_TYPE) {
+          throw new SemanticMutationError(MutationOutcomeKind.FATAL);
+        }
+
+        return chromeApi.tabs.create({
+          windowId,
+          index: snapshotResult.snapshot.tabs.length,
+          url: CHROME_NEWTAB_URL,
+          active,
+        });
+      },
+      { windowId }
+    );
+
+    return validateReturnedTab(result, { windowId, includeTabId: true });
+  }
+
+  async function activateTab(windowId, tabId) {
+    const result = await runMutation(
+      () => chromeApi.tabs.update(tabId, { active: true }),
+      { windowId, tabIds: [tabId] }
+    );
+    return validateReturnedTab(result, { windowId, tabId });
+  }
+
+  async function moveTabRight(windowId, tabId) {
+    const result = await runMutation(
+      async () => {
+        await requireDestructiveTargets(windowId, [tabId]);
+        return chromeApi.tabs.move(tabId, { index: -1 });
+      },
+      { windowId, tabIds: [tabId] }
+    );
+    return validateReturnedTab(result, { windowId, tabId });
+  }
+
+  async function removeTabs(windowId, tabIds) {
+    const ids = Array.isArray(tabIds) ? [...tabIds] : [tabIds];
+    if (
+      ids.length === 0 ||
+      ids.some((tabId) => !Number.isInteger(tabId)) ||
+      new Set(ids).size !== ids.length
+    ) {
+      return fatal("invalid-tab-ids", { attempts: 0 });
+    }
+
+    const result = await runMutation(
+      async () => {
+        await requireDestructiveTargets(windowId, ids);
+        return chromeApi.tabs.remove(ids);
+      },
+      { windowId, tabIds: ids }
+    );
+    return stripMutationValue(result);
+  }
+
+  /**
+   * A tab moved out of a window may leave only ZeuTab's New Tab anchor.
+   * Remove that one tab (rather than removing the window) so a concurrent
+   * incoming tab cannot be closed together with the original window.
+   * The eligibility check is repeated inside the mutation retry boundary.
+   */
+  async function removeOrphanedAnchor(windowId) {
+    const result = await runMutation(
+      async () => {
+        const observation = await readWindowSnapshot(windowId);
+        if (observation.kind !== MutationOutcomeKind.SUCCESS) {
+          throw new SemanticMutationError(observation.kind);
+        }
+        const { snapshot } = observation;
+        if (
+          snapshot.windowType !== NORMAL_WINDOW_TYPE ||
+          snapshot.tabs.length !== 1 ||
+          !snapshot.tabs[0].isAnchor
+        ) {
+          return { removed: false };
+        }
+
+        const anchorId = snapshot.tabs[0].id;
+        await requireDestructiveTargets(windowId, [anchorId]);
+        // Recheck after target validation. Another tab may have attached.
+        const finalRead = await readWindowSnapshot(windowId);
+        if (finalRead.kind !== MutationOutcomeKind.SUCCESS) {
+          throw new SemanticMutationError(finalRead.kind);
+        }
+        if (
+          finalRead.snapshot.windowType !== NORMAL_WINDOW_TYPE ||
+          finalRead.snapshot.tabs.length !== 1 ||
+          finalRead.snapshot.tabs[0].id !== anchorId ||
+          !finalRead.snapshot.tabs[0].isAnchor
+        ) {
+          return { removed: false };
+        }
+        // The last tab's removal lets Chrome close the otherwise empty window.
+        await chromeApi.tabs.remove(anchorId);
+        return { removed: true };
+      },
+      { windowId }
+    );
+
+    if (result.kind !== MutationOutcomeKind.SUCCESS) return result;
+    return outcome(MutationOutcomeKind.SUCCESS, {
+      removed: result.value?.removed === true,
+    });
+  }
+
+  return Object.freeze({
+    readWindowSnapshot,
+    readTabAnchorStatus,
+    readNormalWindowSnapshots,
+    readWindowBootstrap,
+    readNormalWindowBootstraps,
+    createRightmostAnchor,
+    activateTab,
+    moveTabRight,
+    removeTabs,
+    removeOrphanedAnchor,
+  });
+}

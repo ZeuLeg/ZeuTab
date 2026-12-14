@@ -1,0 +1,101 @@
+import { NORMAL_WINDOW_TYPE } from "./constants.js";
+
+export const ReconcilePlanKind = Object.freeze({
+  NO_OP: "NoOp",
+  CREATE_ANCHOR: "CreateAnchor",
+  REMOVE_DUPLICATE_ANCHORS: "RemoveDuplicateAnchors",
+  MOVE_ANCHOR_RIGHT: "MoveAnchorRight",
+  REMOVE_DUPLICATES_THEN_MOVE: "RemoveDuplicatesThenMove",
+});
+
+/**
+ * @typedef {Object} ReconcileTabSnapshot
+ * @property {number} id
+ * @property {number} index
+ * @property {boolean} isAnchor
+ */
+
+/**
+ * @typedef {Object} ReconcileWindowSnapshot
+ * @property {string} windowType
+ * @property {ReconcileTabSnapshot[]} tabs
+ */
+
+/**
+ * @typedef {
+ *   | { kind: "NoOp", reason: "non-normal-window" }
+ *   | { kind: "NoOp", reason: "already-valid", survivorTabId: number }
+ *   | { kind: "CreateAnchor", position: "rightmost" }
+ *   | { kind: "RemoveDuplicateAnchors", survivorTabId: number, duplicateTabIds: number[] }
+ *   | { kind: "MoveAnchorRight", survivorTabId: number }
+ *   | { kind: "RemoveDuplicatesThenMove", survivorTabId: number, duplicateTabIds: number[] }
+ * } ReconcilePlan
+ */
+
+function compareTabPosition(left, right) {
+  return left.index - right.index || left.id - right.id;
+}
+
+/**
+ * Computes the structural anchor repair required for a validated window/tab
+ * snapshot. The planner is intentionally Chrome-free: callers classify tabs
+ * and validate the live snapshot before invoking it, then translate the plan
+ * into platform effects elsewhere.
+ *
+ * @param {ReconcileWindowSnapshot} snapshot
+ * @returns {ReconcilePlan}
+ */
+export function planReconciliation(snapshot) {
+  if (snapshot.windowType !== NORMAL_WINDOW_TYPE) {
+    return {
+      kind: ReconcilePlanKind.NO_OP,
+      reason: "non-normal-window",
+    };
+  }
+
+  const orderedTabs = [...snapshot.tabs].sort(compareTabPosition);
+  const anchorTabs = orderedTabs.filter((tab) => tab.isAnchor);
+
+  if (anchorTabs.length === 0) {
+    return {
+      kind: ReconcilePlanKind.CREATE_ANCHOR,
+      position: "rightmost",
+    };
+  }
+
+  const survivor = anchorTabs[anchorTabs.length - 1];
+  const duplicateTabIds = anchorTabs
+    .slice(0, -1)
+    .map((tab) => tab.id);
+  const rightmostTab = orderedTabs[orderedTabs.length - 1];
+  const mustMoveRight = survivor.index !== rightmostTab.index;
+
+  if (duplicateTabIds.length > 0 && mustMoveRight) {
+    return {
+      kind: ReconcilePlanKind.REMOVE_DUPLICATES_THEN_MOVE,
+      survivorTabId: survivor.id,
+      duplicateTabIds,
+    };
+  }
+
+  if (duplicateTabIds.length > 0) {
+    return {
+      kind: ReconcilePlanKind.REMOVE_DUPLICATE_ANCHORS,
+      survivorTabId: survivor.id,
+      duplicateTabIds,
+    };
+  }
+
+  if (mustMoveRight) {
+    return {
+      kind: ReconcilePlanKind.MOVE_ANCHOR_RIGHT,
+      survivorTabId: survivor.id,
+    };
+  }
+
+  return {
+    kind: ReconcilePlanKind.NO_OP,
+    reason: "already-valid",
+    survivorTabId: survivor.id,
+  };
+}
