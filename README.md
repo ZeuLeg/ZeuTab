@@ -1,91 +1,81 @@
 # ZeuTab
 
-> Keeps exactly one Chrome New Tab ready at the far right of every normal window.
+A tiny, privacy-focused Chrome extension that keeps a real New Tab ready at the far right of every normal browser window.
 
-<!--
-  TODO: Bir sekme kapatma / anchor'ın sağa kayma anını kaydedip buraya ekle.
-  ![demo](docs/demo.gif)
--->
+[![CI](https://github.com/ZeuLeg/ZeuTab/actions/workflows/ci.yml/badge.svg)](https://github.com/ZeuLeg/ZeuTab/actions/workflows/ci.yml)
 
-## What it does
+[Website](https://zeutab.zeuleg.dev/) · [Privacy policy](https://zeutab.zeuleg.dev/privacy/) · [Report a bug](https://github.com/ZeuLeg/ZeuTab/issues) · [Türkçe](README.tr.md)
 
-ZeuTab runs silently in the background and maintains one real `chrome://newtab/` tab
-as the rightmost tab of every normal Chrome window.
+## Why ZeuTab?
 
-### Behavior contract
+If you prefer to start your next task from a fresh tab instead of returning to an older page, ZeuTab keeps that tab ready for you.
 
-- Every normal window should have exactly one New Tab anchor.
-- The anchor should always be the rightmost tab.
-- If multiple New Tab anchors exist, ZeuTab keeps the rightmost one and closes the rest.
-- If the anchor is moved left, ZeuTab moves it back to the far right.
-- If the anchor is used to navigate somewhere, ZeuTab creates a fresh New Tab anchor.
-- If the active tab is closed, ZeuTab immediately activates the New Tab anchor. No debounce, delayed reconciliation, or storage lookup may precede the normal hot-path focus handoff.
-- Closing a background tab must not change focus.
-- Moving tabs between windows must reconcile both the old and new windows.
-- Browser/extension/service-worker startup must rebuild state and reconcile already-open windows.
+- Keep one native Chrome New Tab at the far right of each normal window.
+- Use that tab to navigate anywhere; a new anchor is created automatically.
+- Close an active tab to return to the New Tab anchor.
+- Close background tabs without changing focus.
+- Automatically reconcile tabs after window moves and browser restarts.
 
-No configuration. No popup. No custom New Tab replacement.
+ZeuTab deliberately removes duplicate native New Tabs. It does not replace the New Tab page, add a popup, or require configuration. It is designed for users who want this specific browsing workflow.
 
-## Features
+## Install from source
 
-- Exactly one New Tab anchor per normal window
-- Anchor automatically kept at the far right
-- Immediate active-tab close handoff to the anchor
-- Startup and cross-window reconciliation
-- Zero-config background behavior
-- Localised in English and Turkish
+ZeuTab targets desktop Google Chrome (Manifest V3). Other Chromium browsers have not been qualified.
 
-## Permissions
+1. [Download the source ZIP](https://github.com/ZeuLeg/ZeuTab/archive/refs/heads/main.zip) and extract it, or clone this repository.
+2. Open `chrome://extensions`.
+3. Enable **Developer mode**, choose **Load unpacked**, and select the extracted folder containing `manifest.json`.
+4. Open a normal Chrome window and try navigating from the rightmost New Tab or closing an active tab.
 
-- `tabs` — used locally to identify Chrome New Tab pages and manage tab position/focus.
-- `storage` — used only with `storage.session` as recovery state for MV3 service-worker restarts. Normal focus handoffs use in-memory state and do not wait on storage.
+No Node.js, build step, or account is required to run the unpacked extension. To disable or remove it, use Chrome's extensions page. Unpacked installations must be updated manually.
 
-ZeuTab does not store browsing history or transmit tab data.
+## Privacy and permissions
 
-## Architecture
+ZeuTab runs locally and has no runtime npm dependencies, analytics, remote code, or external service requirement.
 
-| File | Role |
+| Permission | Why it is needed |
 | --- | --- |
-| `src/background.js` | Manifest V3 entry point; synchronously registers Chrome listeners and routes events to the production runtime |
-| `src/window-controller-runtime.js` | Per-window controller registry, live-window verification, bootstrap, lifecycle routing, and session-hint integration |
-| `src/window-controller.js` | Production coordination owner for one verified normal Chrome window |
-| `src/window-controller-contract.js` | Pure transition-policy source for controller state, normalized events, and effect intents |
-| `src/window-controller-effects.js` | Executes controller effects while enforcing ownership and bounded recovery |
-| `src/reconcile-plan.js` | Pure structural-policy source for anchor creation, duplicate cleanup, and rightmost placement |
-| `src/chrome-adapter.js` | Chrome API boundary for validated reads and semantic tab mutations |
-| `src/tab-mutation-policy.js` | Canonical `MutationOutcomeKind` vocabulary and bounded transient-edit retry policy |
-| `src/window-controller-session.js` | Serialized `storage.session` recovery-hint store |
-| `src/anchor.js` | `isAnchorTab()` predicate for Chrome New Tab classification, including navigation transitions |
-| `src/constants.js` | Shared Chrome New Tab and normal-window constants |
+| `tabs` | Identify native New Tabs and manage their position and focus. Chrome may display a broad browsing-history permission warning. |
+| `storage` | Keep temporary numeric tab/window recovery hints in `storage.session` across service-worker restarts. |
 
-The production architecture, lifecycle boundaries, and platform evidence are documented in `docs/architecture.md`, `docs/window-controller-contract.md`, `docs/chrome-event-model.md`, and `docs/adr/`.
+ZeuTab does not persist browsing history or transmit tab data. Read the [privacy policy](https://zeutab.zeuleg.dev/privacy/) for details.
 
-## Development setup
+## Development
+
+Use Node.js 24 (the CI version) and npm. A desktop Chrome executable is needed for real-browser tests.
 
 ```bash
-npm install
-npm test
+git clone https://github.com/ZeuLeg/ZeuTab.git
+cd ZeuTab
+npm ci
+npm run check:icons
 npm run lint
+npm test
+```
+
+For browser and release verification:
+
+```bash
 npm run test:event-model
 npm run test:product-e2e
 npm run test:release-artifact
-npm run format
-npm run package
 ```
 
-`npm test` runs the Jest unit/generated suites. The pure reconciliation planner tests do not require Chrome mocks.
+Set `CHROME_PATH` if Chrome is not available as `google-chrome`. Run the release-artifact test from a committed Git tree: it builds and checks the exact packaged files from `HEAD`, then runs product E2E against the extracted package. `npm run package` creates `zeutab.zip`.
 
-`npm run test:event-model` runs the focused real-Chrome event-characterization/drift suite. `npm run test:product-e2e` runs ZeuTab's product behavior-contract E2E through the production `src/background.js` entry point from the repository tree. `npm run test:release-artifact` first creates `zeutab.zip`, validates that its exact file set and bytes match the production paths at Git `HEAD`, extracts it to an isolated temporary directory, and reruns the same real-Chrome product E2E against that extracted release root. CI keeps source-tree and packaged-artifact qualification separate so the latter cannot silently fall back to repository runtime files. `npm run test:e2e` remains an aggregate developer command that runs every real-Chrome E2E file.
+The runtime uses a per-window controller, pure state transitions and reconciliation policy, and a Chrome API adapter. It treats browser state as authoritative and uses session storage only for recovery hints.
 
-Set `CHROME_PATH` if Chrome is not available as `google-chrome` on your system.
+- [Behavior contract](docs/behavior-contract.md)
+- [Architecture](docs/architecture.md)
+- [Controller contract](docs/window-controller-contract.md)
+- [Chrome event model](docs/chrome-event-model.md)
+- [Testing strategy](docs/testing-strategy.md)
+- [Architecture decisions](docs/adr/)
 
-### Loading the extension locally
+## Feedback and contributions
 
-1. Open `chrome://extensions`
-2. Enable **Developer mode**
-3. Click **Load unpacked** and select this folder
-4. Open any normal window and verify that exactly one New Tab stays at the far right
+Bug reports and reproducible examples are welcome. See [CONTRIBUTING.md](CONTRIBUTING.md) for test expectations and [SECURITY.md](SECURITY.md) for private security reporting.
 
 ## License
 
-MIT — see [LICENSE](LICENSE)
+[MIT](LICENSE).
