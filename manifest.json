@@ -1,5 +1,6 @@
 {
   "manifest_version": 3,
+  "minimum_chrome_version": "115",
   "default_locale": "en",
   "name": "__MSG_appName__",
   "version": "1.1.2",

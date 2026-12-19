@@ -20,6 +20,10 @@ jobs:
           cache: npm
       - uses: browser-actions/setup-chrome@v2
         id: chrome
+      - name: Verify installed stable Chrome meets manifest minimum
+        env:
+          CHROME_PATH: ${{ steps.chrome.outputs.chrome-path }}
+        run: node scripts/check-chrome-version.mjs
       - run: npm ci
       - run: npm run check:icons
       - run: npm run lint
@@ -43,3 +47,30 @@ jobs:
           name: zeutab-store-package
           path: zeutab.zip
           if-no-files-found: error
+
+  minimum-chrome:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v6
+      - uses: actions/setup-node@v6
+        with:
+          node-version: 24
+          cache: npm
+      # Use an isolated Chrome for Testing binary and synthetic test pages only.
+      - uses: browser-actions/setup-chrome@v2
+        id: chrome
+        with:
+          chrome-version: "115.0.5790.170"
+      - name: Verify exact minimum Chrome major
+        env:
+          CHROME_PATH: ${{ steps.chrome.outputs.chrome-path }}
+        run: node scripts/check-chrome-version.mjs --minimum
+      - run: npm ci
+      - name: Run focused Chrome event characterization at the minimum
+        env:
+          CHROME_PATH: ${{ steps.chrome.outputs.chrome-path }}
+        run: npm run test:event-model
+      - name: Qualify packaged release artifact at the minimum
+        env:
+          CHROME_PATH: ${{ steps.chrome.outputs.chrome-path }}
+        run: npm run test:release-artifact
