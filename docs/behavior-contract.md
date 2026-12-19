@@ -4,11 +4,11 @@ This document defines the externally observable product behavior of ZeuTab. Arch
 
 ## Scope
 
-ZeuTab manages **normal Chrome windows** only. It does not replace Chrome's New Tab page, add a popup, or expose user configuration.
+ZeuTab manages **normal, non-incognito Chrome windows** only. The manifest explicitly disallows incognito access (`"incognito": "not_allowed"`); Chrome enforces this boundary. It does not replace Chrome's New Tab page, add a popup, or expose user configuration.
 
 ## Core invariants
 
-For every normal Chrome window:
+For every normal, non-incognito Chrome window:
 
 1. Exactly one real Chrome New Tab acts as the **anchor**.
 2. The anchor is always the rightmost tab.

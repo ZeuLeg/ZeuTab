@@ -360,4 +360,57 @@ test("ZeuTab behavior contract in real Chrome", { timeout: 150000 }, async (t) =
     await waitForInvariant(driver, secondWindowId);
     await driver.evaluate(`await chrome.windows.remove(${secondWindowId}); return true;`);
   });
+
+  await t.test("disallows incognito access and leaves an isolated private context alone", async () => {
+    assert.deepEqual(
+      await driver.evaluate(`
+        return {
+          policy: chrome.runtime.getManifest().incognito,
+          allowed: await chrome.extension.isAllowedIncognitoAccess()
+        };
+      `),
+      { policy: "not_allowed", allowed: false }
+    );
+
+    const connection = await connectBrowser(browser.port);
+    let browserContextId;
+    try {
+      // A CDP-created private context contains only synthetic test pages, never
+      // personal browsing data. Keep the real Chrome manifest enforcement in scope.
+      ({ browserContextId } = await connection.send("Target.createBrowserContext"));
+      const url = syntheticUrl("incognito-isolation");
+      const { targetId } = await connection.send("Target.createTarget", { url, browserContextId });
+      await waitFor(async () => {
+        const { targetInfos } = await connection.send("Target.getTargets");
+        return targetInfos.some((target) => target.targetId === targetId && target.url === url);
+      }, "Private test page did not load");
+
+      // Allow normal reconciliation to settle, then independently observe that
+      // the private context has not gained a New Tab anchor.
+      await sleep(250);
+      const { targetInfos } = await connection.send("Target.getTargets");
+      const privatePages = targetInfos.filter(
+        (target) => target.browserContextId === browserContextId && target.type === "page"
+      );
+      assert.deepEqual(privatePages.map((target) => target.url), [url]);
+      assert.deepEqual(
+        await driver.evaluate(`
+          const tabs = await chrome.tabs.query({});
+          const windows = await chrome.windows.getAll();
+          return {
+            privateTabVisible: tabs.some((tab) => tab.incognito || tab.url === ${JSON.stringify(url)}),
+            privateWindowVisible: windows.some((window) => window.incognito)
+          };
+        `),
+        { privateTabVisible: false, privateWindowVisible: false }
+      );
+      await waitForInvariant(driver, startupWindowId);
+    } finally {
+      try {
+        if (browserContextId) await connection.send("Target.disposeBrowserContext", { browserContextId });
+      } finally {
+        connection.close();
+      }
+    }
+  });
 });

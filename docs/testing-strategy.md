@@ -163,7 +163,8 @@ Scenarios include:
 - browser-level switch-then-close-old,
 - natural worker idle followed by browser-level cold active close,
 - browser-level active anchor close,
-- cross-window movement and convergence.
+- cross-window movement and convergence,
+- manifest-enforced incognito exclusion and isolation of a synthetic private browser context.
 
 The close tests intentionally use CDP browser-target close where event ordering is part of the behavior under test.
 
@@ -177,7 +178,7 @@ The release gate:
 2. requires the archive file set to exactly match the TypeScript-to-JavaScript module mapping and the production asset paths (`manifest.json`, `icons/`, `_locales/`);
 3. byte-compares each packaged module with the current clean build and each packaged asset with its source file; CI builds from an exact checkout;
 4. rejects removed pre-cutover runtime modules and development-only material;
-5. validates the packaged manifest, declared assets/locales, and the static runtime import closure rooted at `src/background.js`;
+5. validates the packaged manifest (including explicit incognito exclusion), declared assets/locales, and the static runtime import closure rooted at `src/background.js`;
 6. extracts the ZIP into a fresh isolated temporary directory; and
 7. reuses the product E2E with `ZEUTAB_EXTENSION_PATH` pointing to that extracted directory, so a release-artifact run cannot silently fall back to repository runtime files.
 
