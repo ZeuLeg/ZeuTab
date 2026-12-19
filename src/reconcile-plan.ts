@@ -8,31 +8,26 @@ export const ReconcilePlanKind = Object.freeze({
   REMOVE_DUPLICATES_THEN_MOVE: "RemoveDuplicatesThenMove",
 });
 
-/**
- * @typedef {Object} ReconcileTabSnapshot
- * @property {number} id
- * @property {number} index
- * @property {boolean} isAnchor
- */
+export interface ReconcileTabSnapshot {
+  id: number;
+  index: number;
+  isAnchor: boolean;
+}
 
-/**
- * @typedef {Object} ReconcileWindowSnapshot
- * @property {string} windowType
- * @property {ReconcileTabSnapshot[]} tabs
- */
+export interface ReconcileWindowSnapshot {
+  windowType: string;
+  tabs: ReconcileTabSnapshot[];
+}
 
-/**
- * @typedef {
- *   | { kind: "NoOp", reason: "non-normal-window" }
- *   | { kind: "NoOp", reason: "already-valid", survivorTabId: number }
- *   | { kind: "CreateAnchor", position: "rightmost" }
- *   | { kind: "RemoveDuplicateAnchors", survivorTabId: number, duplicateTabIds: number[] }
- *   | { kind: "MoveAnchorRight", survivorTabId: number }
- *   | { kind: "RemoveDuplicatesThenMove", survivorTabId: number, duplicateTabIds: number[] }
- * } ReconcilePlan
- */
+export type ReconcilePlan =
+  | { kind: "NoOp"; reason: "non-normal-window"; survivorTabId?: never; duplicateTabIds?: never }
+  | { kind: "NoOp"; reason: "already-valid"; survivorTabId: number; duplicateTabIds?: never }
+  | { kind: "CreateAnchor"; position: "rightmost"; survivorTabId?: never; duplicateTabIds?: never }
+  | { kind: "RemoveDuplicateAnchors"; survivorTabId: number; duplicateTabIds: number[] }
+  | { kind: "MoveAnchorRight"; survivorTabId: number; duplicateTabIds?: never }
+  | { kind: "RemoveDuplicatesThenMove"; survivorTabId: number; duplicateTabIds: number[] };
 
-function compareTabPosition(left, right) {
+function compareTabPosition(left: ReconcileTabSnapshot, right: ReconcileTabSnapshot) {
   return left.index - right.index || left.id - right.id;
 }
 
@@ -45,7 +40,7 @@ function compareTabPosition(left, right) {
  * @param {ReconcileWindowSnapshot} snapshot
  * @returns {ReconcilePlan}
  */
-export function planReconciliation(snapshot) {
+export function planReconciliation(snapshot: ReconcileWindowSnapshot): ReconcilePlan {
   if (snapshot.windowType !== NORMAL_WINDOW_TYPE) {
     return {
       kind: ReconcilePlanKind.NO_OP,

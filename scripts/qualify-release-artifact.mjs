@@ -1,16 +1,14 @@
 import assert from "node:assert/strict";
-import { execFile, spawn } from "node:child_process";
-import { mkdtemp, readFile, rm, stat } from "node:fs/promises";
+import { spawn } from "node:child_process";
+import { mkdir, mkdtemp, readFile, readdir, rm, stat, writeFile } from "node:fs/promises";
 import os from "node:os";
 import path from "node:path";
-import { promisify } from "node:util";
 import { fileURLToPath } from "node:url";
 
-const execFileAsync = promisify(execFile);
+import { unzipSync } from "fflate";
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const repoRoot = path.resolve(__dirname, "..");
 const archivePath = path.join(repoRoot, "zeutab.zip");
-const productionRoots = ["manifest.json", "src", "icons", "_locales"];
 const forbiddenPrefixes = [
   ".git/",
   ".github/",
@@ -72,24 +70,36 @@ async function runProductE2E(extensionPath) {
   });
 }
 
-await assertFile(repoRoot, "zeutab.zip");
-const { stdout: archiveStdout } = await execFileAsync("unzip", ["-Z1", archivePath], {
-  cwd: repoRoot,
-});
-const archiveEntries = archiveStdout.split(/\r?\n/).filter(Boolean);
-const archiveFiles = archiveEntries.filter((entry) => !entry.endsWith("/"));
+async function listFiles(root, relative) {
+  const entries = await readdir(path.join(root, relative), { withFileTypes: true });
+  const files = [];
+  for (const entry of entries) {
+    const child = path.posix.join(relative, entry.name);
+    if (entry.isDirectory()) files.push(...await listFiles(root, child));
+    else if (entry.isFile()) files.push(child);
+    else throw new Error(`Unexpected source entry: ${child}`);
+  }
+  return files;
+}
 
-const { stdout: expectedStdout } = await execFileAsync(
-  "git",
-  ["ls-tree", "-r", "--name-only", "HEAD", "--", ...productionRoots],
-  { cwd: repoRoot }
-);
-const expectedFiles = expectedStdout.split(/\r?\n/).filter(Boolean);
+await assertFile(repoRoot, "zeutab.zip");
+const contents = unzipSync(new Uint8Array(await readFile(archivePath)));
+const archiveEntries = Object.keys(contents);
+const archiveFiles = archiveEntries.filter((entry) => !entry.endsWith("/"));
+const sourceFiles = await listFiles(repoRoot, "src");
+assert.ok(sourceFiles.every((file) => file.endsWith(".ts") && !file.endsWith(".d.ts")),
+  "production source must contain only TypeScript runtime modules");
+const expectedFiles = [
+  "manifest.json",
+  ...sourceFiles.map((file) => file.replace(/\.ts$/u, ".js")),
+  ...await listFiles(repoRoot, "icons"),
+  ...await listFiles(repoRoot, "_locales"),
+];
 assert.deepEqual(
-  [...archiveFiles].sort(),
-  [...expectedFiles].sort(),
-  "release archive file set must exactly match the production paths tracked at HEAD"
+  [...archiveFiles].sort(), [...expectedFiles].sort(),
+  "archive must contain exactly the compiled runtime and source assets"
 );
+assert.equal(archiveEntries.length, archiveFiles.length, "unexpected directory entries");
 
 assert.ok(archiveFiles.includes("manifest.json"), "release archive must contain manifest.json");
 for (const entry of archiveEntries) {
@@ -106,16 +116,14 @@ for (const entry of archiveEntries) {
 
 const extractRoot = await mkdtemp(path.join(os.tmpdir(), "zeutab-release-artifact-"));
 try {
-  await execFileAsync("unzip", ["-q", archivePath, "-d", extractRoot]);
-
   for (const relativePath of archiveFiles) {
-    const extracted = await readFile(path.join(extractRoot, relativePath));
-    const { stdout: committed } = await execFileAsync("git", ["show", `HEAD:${relativePath}`], {
-      cwd: repoRoot,
-      encoding: "buffer",
-      maxBuffer: 10 * 1024 * 1024,
-    });
-    assert.deepEqual(extracted, committed, `packaged ${relativePath} must match HEAD exactly`);
+    const extractedPath = path.join(extractRoot, relativePath);
+    const expectedRoot = relativePath.startsWith("src/") ? path.join(repoRoot, "dist") : repoRoot;
+    const expected = await readFile(path.join(expectedRoot, relativePath));
+    const packaged = Buffer.from(contents[relativePath]);
+    assert.deepEqual(packaged, expected, `packaged ${relativePath} must match the current build or source asset exactly`);
+    await mkdir(path.dirname(extractedPath), { recursive: true });
+    await writeFile(extractedPath, packaged);
   }
 
   const manifest = JSON.parse(await readFile(path.join(extractRoot, "manifest.json"), "utf8"));
@@ -143,10 +151,10 @@ try {
   assert.ok(runtimeFiles.has("src/background.js"), "runtime import closure must start at src/background.js");
 
   console.log(
-    `Validated ${archiveFiles.length} packaged files against HEAD and ${runtimeFiles.size} runtime modules.`
+    `Validated ${archiveFiles.length} packaged files against the build and source assets and ${runtimeFiles.size} runtime modules.`
   );
   console.log(`Packaged extension root: ${extractRoot}`);
-  await runProductE2E(extractRoot);
+  if (!process.argv.includes("--static-only")) await runProductE2E(extractRoot);
 } finally {
   await rm(extractRoot, { recursive: true, force: true });
 }

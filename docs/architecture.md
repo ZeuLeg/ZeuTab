@@ -9,7 +9,7 @@ Current state:
 - real-Chrome event characterization records the guarantee/evidence boundary,
 - the pure reconciliation planner and deterministic test foundation are production dependencies,
 - the Chrome adapter and bounded semantic mutation policy are production dependencies,
-- the `WindowController` executable contract, effect runner, adversarial hardening, registry/runtime, and restart-safe bootstrap are wired through `src/background.js`,
+- the `WindowController` executable contract, effect runner, adversarial hardening, registry/runtime, and restart-safe bootstrap are wired through `src/background.ts`,
 - one verified normal Chrome window maps to one production `WindowController`,
 - the unreachable pre-cutover distributed coordination runtime was removed in Issue #27 after dependency and coverage audits confirmed that the production `WindowController` path preserves its product-contract coverage.
 
@@ -141,7 +141,7 @@ RunReconciliation
 ScheduleReconciliation
 ```
 
-The contract imports the canonical production mutation vocabulary from `src/tab-mutation-policy.js`; there is no controller-specific outcome enum.
+The contract imports the canonical production mutation vocabulary from `src/tab-mutation-policy.ts`; there is no controller-specific outcome enum.
 
 Cold-wake recovery is also explicit in this contract. If a fresh controller receives a remove before active identity has been recovered, it may hold one unresolved removal candidate. A matching lower-authority session hint can confirm that candidate only after live window verification. The controller, not the router, decides whether ordinary focus recovery is emitted.
 

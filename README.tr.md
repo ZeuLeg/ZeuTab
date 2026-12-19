@@ -17,11 +17,11 @@ Ayar, hesap veya özel Yeni Sekme tasarımı gerektirmez. Bu belirli sekme düze
 ## Kaynak kodundan kurulum
 
 1. [Kaynak ZIP dosyasını indirin](https://github.com/ZeuLeg/ZeuTab/archive/refs/heads/main.zip) ve çıkarın.
-2. Chrome'da `chrome://extensions` adresini açın.
-3. **Geliştirici modu** seçeneğini etkinleştirin.
-4. **Paketlenmemiş öğe yükle** düğmesini kullanarak `manifest.json` içeren klasörü seçin.
+2. Node.js 24 ve npm ile kaynak klasöründe `npm ci` ve `npm run build` komutlarını çalıştırın.
+3. Chrome'da `chrome://extensions` adresini açın ve **Geliştirici modu** seçeneğini etkinleştirin.
+4. **Paketlenmemiş öğe yükle** düğmesini kullanarak oluşturulan `dist/` klasörünü seçin.
 
-Çalıştırmak için Node.js veya derleme gerekmez. Bu yöntemle yüklenen eklentiyi elle güncellemeniz gerekir. Chrome uzantılar sayfasından devre dışı bırakabilir veya kaldırabilirsiniz.
+Node.js ve npm yalnızca TypeScript kaynak kodunu derlemek için gerekir; oluşturulan eklenti Chrome'da doğrudan çalışır. Bu yöntemle yüklenen eklentiyi elle güncellemeniz gerekir. Chrome uzantılar sayfasından devre dışı bırakabilir veya kaldırabilirsiniz.
 
 ## Gizlilik
 

@@ -150,7 +150,7 @@ CDP reference for the test-only control mechanism: <https://chromedevtools.githu
 
 ### 9. Product E2E against production entry point
 
-`npm run test:product-e2e` loads the real unpacked ZeuTab extension and therefore executes `src/background.js` and the production `WindowControllerRuntime` path from the repository tree by default.
+`npm run test:product-e2e` loads the real unpacked ZeuTab extension and therefore executes `src/background.js` and the production `WindowControllerRuntime` path. The command first compiles TypeScript and loads `dist/` by default.
 
 Scenarios include:
 
@@ -174,14 +174,14 @@ The close tests intentionally use CDP browser-target close where event ordering 
 The release gate:
 
 1. creates the real `zeutab.zip` with the repository packaging command;
-2. requires the archive file set to exactly match the production paths tracked at Git `HEAD` (`manifest.json`, `src/`, `icons/`, `_locales/`);
-3. byte-compares every extracted file with the corresponding `HEAD` blob;
+2. requires the archive file set to exactly match the TypeScript-to-JavaScript module mapping and the production asset paths (`manifest.json`, `icons/`, `_locales/`);
+3. byte-compares each packaged module with the current clean build and each packaged asset with its source file; CI builds from an exact checkout;
 4. rejects removed pre-cutover runtime modules and development-only material;
 5. validates the packaged manifest, declared assets/locales, and the static runtime import closure rooted at `src/background.js`;
 6. extracts the ZIP into a fresh isolated temporary directory; and
 7. reuses the product E2E with `ZEUTAB_EXTENSION_PATH` pointing to that extracted directory, so a release-artifact run cannot silently fall back to repository runtime files.
 
-Source-tree product E2E and packaged-artifact E2E are intentionally separate evidence layers. The former proves the checked-out production entry path; the latter additionally proves package composition, revision identity, extraction, loadability, and behavior of the artifact contents.
+Built-tree product E2E and packaged-artifact E2E are intentionally separate evidence layers. The former proves the checked-out production entry path; the latter additionally proves package composition, revision identity, extraction, loadability, and behavior of the artifact contents.
 
 Chrome automation in this repository loads the extracted ZIP directory as an unpacked extension. It does not directly install a Chrome Web Store ZIP/CRX or exercise the Web Store-managed update mechanism. Those lifecycle paths must not be claimed as tested unless future infrastructure can exercise them faithfully without substituting an unpacked reload.
 
@@ -196,12 +196,13 @@ Current CI includes:
 - package install,
 - icon/package asset check,
 - ESLint,
+- strict TypeScript checking (including compile-time contract checks),
 - full Jest suite,
 - real-Chrome event characterization,
-- source-tree real-Chrome product E2E,
+- built-tree real-Chrome product E2E,
 - packaged release-artifact validation and real-Chrome product E2E from the isolated extracted release root.
 
-Project-wide TypeScript checking and a repo-wide Prettier gate remain separate baseline/migration decisions rather than being mixed into runtime cleanup.
+Production TypeScript is checked in strict mode. The unit suite imports the emitted JavaScript, preserving runtime regression coverage. A repo-wide Prettier gate remains a separate decision.
 
 ## Regression policy
 

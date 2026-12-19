@@ -213,7 +213,7 @@ The full real-Chrome suite is:
 CHROME_PATH=/path/to/chrome npm run test:e2e
 ```
 
-The product E2E suite separately exercises the actual production `src/background.js`, including browser-level close behavior and a naturally-idled cold-wake active close.
+The product E2E suite separately exercises the actual compiled production `dist/src/background.js`, including browser-level close behavior and a naturally-idled cold-wake active close.
 
 ## Remaining platform uncertainty
 

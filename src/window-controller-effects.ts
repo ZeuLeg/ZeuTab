@@ -1,31 +1,55 @@
-import { planReconciliation, ReconcilePlanKind } from "./reconcile-plan.js";
-import { MutationOutcomeKind } from "./tab-mutation-policy.js";
+import { isInteger } from "./constants.js";
+import type { ChromeAdapter } from "./chrome-adapter.js";
+import { planReconciliation, ReconcilePlanKind, type ReconcilePlan, type ReconcileWindowSnapshot } from "./reconcile-plan.js";
+import { MutationOutcomeKind, type MutationKind } from "./tab-mutation-policy.js";
 import {
   ControllerEffectKind,
   ControllerEventKind,
+  type ControllerEffect,
+  type ControllerEvent,
+  type FocusOperation,
+  type ReconcileEffect,
+  type ScheduleEffect,
+  type ReconcileCompleted,
 } from "./window-controller-contract.js";
 
 export const DEFAULT_RECONCILIATION_SCHEDULE_DELAY_MS = 100;
 
+export type Schedule = (callback: () => void, delayMs: number) => (() => void) | void;
+export type EffectAdapter = Pick<ChromeAdapter, "readWindowSnapshot" | "createRightmostAnchor" | "activateTab" | "moveTabRight" | "removeTabs">;
+interface EffectRunnerOptions {
+  windowId: number;
+  adapter: EffectAdapter;
+  ownsFocusOperation: (effect: FocusOperation) => boolean;
+  ownsReconciliationOperation: (effect: ReconcileEffect) => boolean;
+  isControllerReady: () => boolean;
+  dispatchEvent: (event: ControllerEvent) => unknown;
+  schedule?: Schedule;
+  scheduleDelayMs?: number;
+}
+type Abandoned = { abandoned: true; kind?: never; mutated?: never; anchorTabId?: never };
+type PlanResult = Abandoned | { abandoned?: false; kind: MutationKind; mutated: boolean };
+type Validation = Abandoned | { abandoned?: false; kind: MutationKind; anchorTabId?: number };
+
 const OUTCOME_KINDS = new Set(Object.values(MutationOutcomeKind));
 
-function defaultSchedule(callback, delayMs) {
+function defaultSchedule(callback: () => void, delayMs: number) {
   const timerId = setTimeout(callback, delayMs);
   return () => clearTimeout(timerId);
 }
 
-function outcomeKind(result) {
-  return OUTCOME_KINDS.has(result?.kind)
+function outcomeKind(result: { kind: MutationKind } | undefined): MutationKind {
+  return result && OUTCOME_KINDS.has(result.kind)
     ? result.kind
     : MutationOutcomeKind.FATAL;
 }
 
-function validatedAnchorResult(snapshot) {
+function validatedAnchorResult(snapshot: ReconcileWindowSnapshot): Validation {
   const plan = planReconciliation(snapshot);
   if (
     plan.kind === ReconcilePlanKind.NO_OP &&
     plan.reason === "already-valid" &&
-    Number.isInteger(plan.survivorTabId)
+    isInteger(plan.survivorTabId)
   ) {
     return {
       kind: MutationOutcomeKind.SUCCESS,
@@ -43,8 +67,8 @@ function validatedAnchorResult(snapshot) {
   return { kind: MutationOutcomeKind.TAB_GONE };
 }
 
-function excludeKnownRemovedAnchor(snapshot, removedTabId) {
-  if (!Number.isInteger(removedTabId)) return snapshot;
+function excludeKnownRemovedAnchor(snapshot: ReconcileWindowSnapshot, removedTabId: number) {
+  if (!isInteger(removedTabId)) return snapshot;
   return {
     ...snapshot,
     tabs: snapshot.tabs.map((tab) =>
@@ -68,8 +92,8 @@ export function createWindowControllerEffectRunner({
   dispatchEvent,
   schedule = defaultSchedule,
   scheduleDelayMs = DEFAULT_RECONCILIATION_SCHEDULE_DELAY_MS,
-}) {
-  if (!Number.isInteger(windowId)) {
+}: EffectRunnerOptions) {
+  if (!isInteger(windowId)) {
     throw new TypeError("WindowController effect runner requires an integer windowId");
   }
   if (!adapter || typeof adapter !== "object") {
@@ -81,7 +105,7 @@ export function createWindowControllerEffectRunner({
     "activateTab",
     "moveTabRight",
     "removeTabs",
-  ]) {
+  ] as const) {
     if (typeof adapter[method] !== "function") {
       throw new TypeError(`WindowController adapter is missing ${method}()`);
     }
@@ -104,9 +128,9 @@ export function createWindowControllerEffectRunner({
   }
 
   let scheduleToken = 0;
-  let cancelScheduled = null;
+  let cancelScheduled: (() => void) | null = null;
   let scheduledRecoveryPending = false;
-  const autoScheduledReconcileOperations = new Set();
+  const autoScheduledReconcileOperations = new Set<number>();
 
   function invalidateScheduledReconciliation() {
     scheduleToken += 1;
@@ -116,7 +140,7 @@ export function createWindowControllerEffectRunner({
     }
   }
 
-  function completeFocus(effect, kind) {
+  function completeFocus(effect: FocusOperation, kind: MutationKind) {
     dispatchEvent({
       kind: ControllerEventKind.FOCUS_COMPLETED,
       operationId: effect.operationId,
@@ -124,13 +148,13 @@ export function createWindowControllerEffectRunner({
     });
   }
 
-  function completeReconciliation(effect, kind, anchorTabId) {
-    const event = {
+  function completeReconciliation(effect: ReconcileEffect, kind: MutationKind, anchorTabId?: number) {
+    const event: ReconcileCompleted = {
       kind: ControllerEventKind.RECONCILE_COMPLETED,
       operationId: effect.operationId,
       outcome: kind,
     };
-    if (Number.isInteger(anchorTabId)) event.anchorTabId = anchorTabId;
+    if (isInteger(anchorTabId)) event.anchorTabId = anchorTabId;
 
     // Keep auto-scheduled provenance live during reducer/effect dispatch so a
     // failure from the one automatic retry cannot schedule another timer.
@@ -138,7 +162,7 @@ export function createWindowControllerEffectRunner({
     autoScheduledReconcileOperations.delete(effect.operationId);
   }
 
-  async function applyPlan(plan, ownsOperation) {
+  async function applyPlan(plan: ReconcilePlan, ownsOperation: () => boolean): Promise<PlanResult> {
     switch (plan.kind) {
       case ReconcilePlanKind.NO_OP:
         return { kind: MutationOutcomeKind.SUCCESS, mutated: false };
@@ -198,11 +222,11 @@ export function createWindowControllerEffectRunner({
   }
 
   async function readValidatedAnchorAfterPlan(
-    initialSnapshot,
-    planResult,
-    ownsOperation,
-    prepareSnapshot = (snapshot) => snapshot
-  ) {
+    initialSnapshot: ReconcileWindowSnapshot,
+    planResult: PlanResult,
+    ownsOperation: () => boolean,
+    prepareSnapshot = (snapshot: ReconcileWindowSnapshot) => snapshot
+  ): Promise<Validation> {
     if (planResult.abandoned) return { abandoned: true };
     if (planResult.kind !== MutationOutcomeKind.SUCCESS) {
       return { kind: planResult.kind };
@@ -215,7 +239,7 @@ export function createWindowControllerEffectRunner({
     if (!ownsOperation()) return { abandoned: true };
     const finalRead = await adapter.readWindowSnapshot(windowId);
     const finalKind = outcomeKind(finalRead);
-    if (finalKind !== MutationOutcomeKind.SUCCESS) {
+    if (finalRead?.kind !== MutationOutcomeKind.SUCCESS) {
       return { kind: finalKind };
     }
 
@@ -223,7 +247,7 @@ export function createWindowControllerEffectRunner({
     return validatedAnchorResult(prepareSnapshot(finalRead.snapshot));
   }
 
-  async function runFocusKnownAnchor(effect) {
+  async function runFocusKnownAnchor(effect: Extract<FocusOperation, { kind: "FocusKnownAnchor" }>) {
     if (!ownsFocusOperation(effect)) return;
 
     try {
@@ -236,18 +260,18 @@ export function createWindowControllerEffectRunner({
     }
   }
 
-  async function runRecoverFocusedAnchor(effect) {
+  async function runRecoverFocusedAnchor(effect: Extract<FocusOperation, { kind: "RecoverFocusedAnchor" }>) {
     if (!ownsFocusOperation(effect)) return;
 
     try {
       const initialRead = await adapter.readWindowSnapshot(windowId);
       const initialKind = outcomeKind(initialRead);
-      if (initialKind !== MutationOutcomeKind.SUCCESS) {
+      if (initialRead?.kind !== MutationOutcomeKind.SUCCESS) {
         completeFocus(effect, initialKind);
         return;
       }
 
-      const prepareRecoverySnapshot = (snapshot) =>
+      const prepareRecoverySnapshot = (snapshot: ReconcileWindowSnapshot) =>
         excludeKnownRemovedAnchor(snapshot, effect.causeRemovedTabId);
       const recoverySnapshot = prepareRecoverySnapshot(initialRead.snapshot);
       const plan = planReconciliation(recoverySnapshot);
@@ -274,7 +298,7 @@ export function createWindowControllerEffectRunner({
 
       const anchorTabId = validation.anchorTabId;
       if (
-        !Number.isInteger(anchorTabId) ||
+        !isInteger(anchorTabId) ||
         anchorTabId === effect.causeRemovedTabId
       ) {
         completeFocus(effect, MutationOutcomeKind.TAB_GONE);
@@ -292,13 +316,13 @@ export function createWindowControllerEffectRunner({
     }
   }
 
-  async function runReconciliation(effect) {
+  async function runReconciliation(effect: ReconcileEffect) {
     if (!ownsReconciliationOperation(effect)) return;
 
     try {
       const initialRead = await adapter.readWindowSnapshot(windowId);
       const initialKind = outcomeKind(initialRead);
-      if (initialKind !== MutationOutcomeKind.SUCCESS) {
+      if (initialRead?.kind !== MutationOutcomeKind.SUCCESS) {
         completeReconciliation(effect, initialKind);
         return;
       }
@@ -338,7 +362,7 @@ export function createWindowControllerEffectRunner({
     }
   }
 
-  function scheduleReconciliation(effect) {
+  function scheduleReconciliation(effect: ScheduleEffect) {
     if (autoScheduledReconcileOperations.has(effect.originatingOperationId)) {
       return;
     }
@@ -363,7 +387,7 @@ export function createWindowControllerEffectRunner({
     cancelScheduled = typeof cancel === "function" ? cancel : null;
   }
 
-  function run(effect) {
+  function run(effect: ControllerEffect) {
     switch (effect.kind) {
       case ControllerEffectKind.FOCUS_KNOWN_ANCHOR:
         void runFocusKnownAnchor(effect);
@@ -383,7 +407,7 @@ export function createWindowControllerEffectRunner({
         scheduleReconciliation(effect);
         break;
       default:
-        throw new Error(`Unknown controller effect: ${effect.kind}`);
+        throw new Error(`Unknown controller effect: ${(effect as { kind: unknown }).kind}`);
     }
   }
 

@@ -6,6 +6,19 @@ export const MutationOutcomeKind = Object.freeze({
   FATAL: "fatal",
 });
 
+export type MutationKind = typeof MutationOutcomeKind[keyof typeof MutationOutcomeKind];
+export type FailureKind = Exclude<MutationKind, "success">;
+export type TerminalKind = Exclude<FailureKind, "transient-exhausted">;
+export type MutationResult<T> =
+  | { kind: "success"; attempts: number; value: T }
+  | { kind: FailureKind; attempts: number };
+export interface RetryOptions {
+  maxAttempts?: number;
+  retryDelayMs?: number;
+  sleep?: (ms: number) => Promise<void>;
+  classifyTerminalError?: (error: unknown) => Promise<string> | string;
+}
+
 export const DOCUMENTED_TRANSIENT_TAB_EDIT_FRAGMENT =
   "Tabs cannot be edited right now (user may be dragging a tab)";
 
@@ -17,19 +30,20 @@ export const DEFAULT_TAB_MUTATION_RETRY_POLICY = Object.freeze({
   retryDelayMs: 100,
 });
 
-const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
+const sleep = (ms: number) => new Promise<void>((resolve) => setTimeout(resolve, ms));
 
-function errorMessage(error) {
+function errorMessage(error: unknown) {
   if (typeof error === "string") return error;
-  if (typeof error?.message === "string") return error.message;
+  const message = (error as { message?: unknown } | null | undefined)?.message;
+  if (typeof message === "string") return message;
   return String(error ?? "");
 }
 
-export function isTransientTabEditError(error) {
+export function isTransientTabEditError(error: unknown) {
   return errorMessage(error).includes(DOCUMENTED_TRANSIENT_TAB_EDIT_FRAGMENT);
 }
 
-function terminalKind(kind) {
+function terminalKind(kind: string): TerminalKind {
   if (
     kind === MutationOutcomeKind.TAB_GONE ||
     kind === MutationOutcomeKind.WINDOW_GONE ||
@@ -58,7 +72,7 @@ function terminalKind(kind) {
  *   | { kind: "tab-gone" | "window-gone" | "fatal", attempts: number }
  * >}
  */
-export async function runTabMutationWithRetry(operation, options = {}) {
+export async function runTabMutationWithRetry<T>(operation: () => Promise<T>, options: RetryOptions = {}): Promise<MutationResult<T>> {
   const {
     maxAttempts = DEFAULT_TAB_MUTATION_RETRY_POLICY.maxAttempts,
     retryDelayMs = DEFAULT_TAB_MUTATION_RETRY_POLICY.retryDelayMs,

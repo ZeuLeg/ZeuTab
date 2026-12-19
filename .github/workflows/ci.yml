@@ -23,6 +23,7 @@ jobs:
       - run: npm ci
       - run: npm run check:icons
       - run: npm run lint
+      - run: npm run typecheck
       - run: npm test
       - name: Run focused Chrome event characterization
         env:
