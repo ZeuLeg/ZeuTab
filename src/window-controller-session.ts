@@ -9,16 +9,24 @@ const windowStateKey = (windowId: number) => `windowState:${windowId}`;
  */
 export function createWindowControllerSessionStore({
   storageSession = globalThis.chrome?.storage?.session,
-}: { storageSession?: Pick<typeof chrome.storage.session, "get" | "set" | "remove"> } = {}) {
+  isActive = () => true,
+}: { storageSession?: Pick<typeof chrome.storage.session, "get" | "set" | "remove">; isActive?: () => boolean } = {}) {
   if (!storageSession) {
     throw new TypeError("WindowController session store requires storage.session");
   }
 
   const chains = new Map<number, Promise<unknown>>();
 
+  async function withConsent<T>(operation: () => Promise<T>): Promise<T> {
+    if (!isActive()) throw new Error("ZeuTab inactive");
+    const result = await operation();
+    if (!isActive()) throw new Error("ZeuTab inactive");
+    return result;
+  }
+
   function enqueue<T>(windowId: number, operation: () => Promise<T>) {
     const previous = chains.get(windowId) ?? Promise.resolve();
-    const next = previous.catch(() => undefined).then(operation);
+    const next = previous.catch(() => undefined).then(() => withConsent(operation));
     chains.set(windowId, next);
     const cleanup = () => {
       if (chains.get(windowId) === next) chains.delete(windowId);
@@ -30,7 +38,7 @@ export function createWindowControllerSessionStore({
   function readActiveTabHint(windowId: number) {
     return enqueue(windowId, async () => {
       const key = windowStateKey(windowId);
-      const stored = await storageSession!.get(key);
+      const stored = await withConsent(() => storageSession!.get(key));
       const activeTabId: unknown = (stored?.[key] as { activeTabId?: unknown } | undefined)?.activeTabId;
       return isInteger(activeTabId) ? activeTabId : null;
     });
@@ -40,9 +48,9 @@ export function createWindowControllerSessionStore({
     if (!isInteger(activeTabId)) return Promise.resolve();
     return enqueue(windowId, async () => {
       const key = windowStateKey(windowId);
-      const stored = await storageSession!.get(key);
+      const stored = await withConsent(() => storageSession!.get(key));
       if (isInteger((stored?.[key] as { activeTabId?: unknown } | undefined)?.activeTabId)) return;
-      await storageSession!.set({ [key]: { activeTabId } });
+      await withConsent(() => storageSession!.set({ [key]: { activeTabId } }));
     });
   }
 
@@ -64,7 +72,8 @@ export function createWindowControllerSessionStore({
     seedActiveTabHint,
     writeActiveTabHint,
     clearWindow,
+    drain: () => Promise.allSettled([...chains.values()]).then(() => undefined),
   });
 }
 
-export type SessionStore = ReturnType<typeof createWindowControllerSessionStore>;
+export type SessionStore = Omit<ReturnType<typeof createWindowControllerSessionStore>, "drain">;

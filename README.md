@@ -16,7 +16,7 @@ If you prefer to start your next task from a fresh tab instead of returning to a
 - Close background tabs without changing focus.
 - Automatically reconcile tabs after window moves and browser restarts.
 
-ZeuTab deliberately removes duplicate unpinned, ungrouped native New Tabs. Pinned and grouped New Tabs are preserved as user-organized tabs. It does not replace the New Tab page, add a popup, or require configuration. It is designed for users who want this specific browsing workflow.
+ZeuTab deliberately removes duplicate unpinned, ungrouped native New Tabs. Pinned and grouped New Tabs are preserved as user-organized tabs. It does not replace the New Tab page. It stays inactive until you explicitly enable it in its consent settings. It is designed for users who want this specific browsing workflow.
 
 ## Install from source
 
@@ -26,9 +26,10 @@ ZeuTab targets desktop Google Chrome 115 or later (Manifest V3). Keep Chrome upd
 2. With Node.js 24 and npm installed, run `npm ci` then `npm run build` from the source directory.
 3. Open `chrome://extensions`.
 4. Enable **Developer mode**, choose **Load unpacked**, and select the generated `dist/` folder (not the source directory).
-5. Open a normal Chrome window and try navigating from the rightmost New Tab or closing an active tab.
+5. Read the initial consent screen and choose **Enable ZeuTab** if you want automatic tab management. The toolbar button also opens these settings.
+6. Open a normal Chrome window and try navigating from the rightmost New Tab or closing an active tab.
 
-Node.js is needed only to build from TypeScript source. The compiled extension runs directly in Chrome without Node.js, npm, or an account. To disable or remove it, use Chrome's extensions page. Unpacked installations must be updated manually.
+Node.js is needed only to build from TypeScript source. The compiled extension runs directly in Chrome without Node.js, npm, or an account. Withdraw consent from ZeuTab’s settings at any time. To remove the browser-level permission, disable or uninstall the extension in Chrome’s extensions page. Unpacked installations must be updated manually.
 
 ## Privacy and permissions
 
@@ -37,9 +38,9 @@ ZeuTab runs locally and has no runtime npm dependencies, analytics, remote code,
 | Permission | Why it is needed |
 | --- | --- |
 | `tabs` | Inspect current tab URLs and pending URLs locally to identify native New Tabs; manage anchor position and focus across normal windows. Chrome may display a broad browsing-history permission warning. |
-| `storage` | Keep temporary numeric tab/window recovery hints in `storage.session` across service-worker restarts. |
+| `storage` | Keep the local consent version and onboarding flag in `storage.local`, and temporary numeric tab/window recovery hints in `storage.session` across service-worker restarts. |
 
-ZeuTab runs only in regular, non-incognito windows. Chrome's manifest explicitly prevents enabling it in Incognito mode. ZeuTab does not persist browsing history or transmit tab data. Read the [privacy policy](https://zeutab.zeuleg.dev/privacy/) for details.
+Before consent, ZeuTab does not inspect tab event payloads or query/mutate tabs. Withdrawing consent stops new operations once the worker observes the change, discards controllers, and requests deletion of session hints. Operations already dispatched to Chrome may complete. The required Chrome permission itself remains granted while the extension is installed and enabled. ZeuTab runs only in regular, non-incognito windows. Chrome's manifest explicitly prevents enabling it in Incognito mode. ZeuTab does not persist browsing history or transmit tab data. Read the [privacy policy](https://zeutab.zeuleg.dev/privacy/) for details.
 
 ## Development
 

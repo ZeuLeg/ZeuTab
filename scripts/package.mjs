@@ -25,6 +25,6 @@ async function collect(relative) {
 
 await rm(archive, { force: true });
 await import("./build.mjs");
-for (const entry of ["manifest.json", "src", "icons", "_locales"]) await collect(entry);
+for (const entry of ["manifest.json", "src", "icons", "_locales", "ui"]) await collect(entry);
 await writeFile(archive, zipSync(files, { level: 9, mtime: new Date(1980, 0, 1) }));
 console.log(`Packaged ${Object.keys(files).length} files into zeutab.zip`);

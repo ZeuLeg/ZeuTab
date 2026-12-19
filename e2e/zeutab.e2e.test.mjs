@@ -4,6 +4,7 @@ import test from "node:test";
 import { fileURLToPath } from "node:url";
 import {
   activateBrowserTarget,
+  CdpConnection,
   closeBrowserTarget,
   connectBrowser,
   createBrowserTarget,
@@ -31,6 +32,24 @@ async function launchChrome() {
   });
 
   try {
+    const settingsUrl = await browser.evaluateWorker('chrome.runtime.getURL("ui/consent.html")');
+    const settings = await waitFor(async () =>
+      (await getTargets(browser.port)).find((target) => target.type === "page" && target.url === settingsUrl),
+      "Fresh install did not open consent settings"
+    );
+    const page = await CdpConnection.connect(settings.webSocketDebuggerUrl);
+    try {
+      await waitFor(() => page.evaluate('document.querySelector("#enable")?.disabled === false'), "Consent page not ready");
+      await sleep(500);
+      assert.equal(await browser.evaluateWorker('(async () => (await chrome.storage.local.get("consentVersion")).consentVersion === undefined)()'), true);
+      assert.equal(await browser.evaluateWorker('(async () => (await chrome.tabs.query({})).some(tab => tab.url === "chrome://newtab/" || tab.url === "chrome://new-tab-page/"))()'), false, "No automatic anchor before consent");
+      await page.evaluate('document.querySelector("#enable").click()');
+      await waitFor(() => page.evaluate('document.querySelector("#disable")?.disabled === false'), "Consent not enabled");
+      assert.equal(await browser.evaluateWorker('(async () => (await chrome.storage.local.get("consentVersion")).consentVersion)()'), 1);
+    } finally {
+      page.close();
+    }
+    await closeBrowserTarget(browser.port, settings.id ?? settings.targetId);
     await waitFor(async () => {
       const targets = await getTargets(browser.port);
       return targets.some(
@@ -444,4 +463,29 @@ test("ZeuTab behavior contract in real Chrome", { timeout: 150000 }, async (t) =
       }
     }
   });
+  await t.test("withdraws consent, clears hints, stops management, and can re-enable", async () => {
+    await createUserTab(browser, driver, startupWindowId, "consent-withdrawal");
+    const settingsUrl = await browser.evaluateWorker('chrome.runtime.getURL("ui/consent.html")');
+    const targetId = await createBrowserTarget(browser.port, settingsUrl);
+    const target = await waitFor(async () => (await getTargets(browser.port)).find(page => (page.id ?? page.targetId) === targetId), "Settings tab missing");
+    const page = await CdpConnection.connect(target.webSocketDebuggerUrl);
+    try {
+      await waitFor(() => page.evaluate('document.querySelector("#disable")?.disabled === false'), "Disable control not ready");
+      await page.evaluate('document.querySelector("#disable").click()');
+      await waitFor(() => page.evaluate('document.querySelector("#enable")?.disabled === false'), "Consent not withdrawn");
+      await waitFor(() => driver.evaluate('return Object.keys(await chrome.storage.session.get(null)).length === 0;'), "Session hints not cleared");
+      const marker = await driver.evaluate('return (await chrome.storage.local.get("consentVersion")).consentVersion ?? null;');
+      assert.equal(marker, null);
+      const anchor = (await queryTabs(driver, { windowId: startupWindowId })).find(isAnchor);
+      await driver.evaluate(`await chrome.tabs.remove(${anchor.id}); return true;`);
+      await sleep(500);
+      assert.equal((await queryTabs(driver, { windowId: startupWindowId })).some(isAnchor), false);
+      await page.evaluate('document.querySelector("#enable").click()');
+      await waitForInvariant(driver, startupWindowId);
+    } finally {
+      page.close();
+      await closeBrowserTarget(browser.port, targetId);
+    }
+  });
+
 });
