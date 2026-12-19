@@ -1,4 +1,4 @@
-import { MutationOutcomeKind } from "../../src/tab-mutation-policy.js";
+import { MutationOutcomeKind } from "../../dist/src/tab-mutation-policy.js";
 
 export const TestMutationOutcome = MutationOutcomeKind;
 

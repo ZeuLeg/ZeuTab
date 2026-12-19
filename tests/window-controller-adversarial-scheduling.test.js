@@ -1,6 +1,7 @@
-import { createWindowController } from "../src/window-controller.js";
-import { ControllerEventKind } from "../src/window-controller-contract.js";
-import { MutationOutcomeKind } from "../src/tab-mutation-policy.js";
+import { describe, expect, test, vi } from "vitest";
+import { createWindowController } from "../dist/src/window-controller.js";
+import { ControllerEventKind } from "../dist/src/window-controller-contract.js";
+import { MutationOutcomeKind } from "../dist/src/tab-mutation-policy.js";
 import { createDeferred } from "./support/deterministic-operations.js";
 
 const success = (details = {}) => ({ kind: MutationOutcomeKind.SUCCESS, ...details });
@@ -10,13 +11,13 @@ const snapshot = (tabs) => ({ windowType: "normal", tabs });
 
 function createAdapter() {
   return {
-    readWindowSnapshot: jest.fn(async () =>
+    readWindowSnapshot: vi.fn(async () =>
       success({ snapshot: snapshot([tab(1, 0), tab(3, 1, true)]) })
     ),
-    createRightmostAnchor: jest.fn(async () => success({ tabId: 4 })),
-    activateTab: jest.fn(async () => success()),
-    moveTabRight: jest.fn(async () => success()),
-    removeTabs: jest.fn(async () => success()),
+    createRightmostAnchor: vi.fn(async () => success({ tabId: 4 })),
+    activateTab: vi.fn(async () => success()),
+    moveTabRight: vi.fn(async () => success()),
+    removeTabs: vi.fn(async () => success()),
   };
 }
 
@@ -24,7 +25,7 @@ function createScheduler() {
   const entries = [];
   return {
     entries,
-    schedule: jest.fn((callback, delayMs) => {
+    schedule: vi.fn((callback, delayMs) => {
       const entry = { callback, delayMs, cancelled: false };
       entries.push(entry);
       return () => { entry.cancelled = true; };
@@ -49,7 +50,7 @@ async function readyController(adapter, scheduler, windowId = 10) {
     anchorTabId: 3,
   });
   await flushAsync();
-  jest.clearAllMocks();
+  vi.clearAllMocks();
   scheduler.entries.length = 0;
   scheduler.schedule.mockClear();
   return controller;

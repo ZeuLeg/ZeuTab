@@ -1,11 +1,12 @@
-import { createChromeAdapter } from "../src/chrome-adapter.js";
+import { describe, expect, test, vi } from "vitest";
+import { createChromeAdapter } from "../dist/src/chrome-adapter.js";
 import {
   ControllerEffectKind,
   ControllerEventKind,
   createWindowControllerState,
   reduceWindowController,
-} from "../src/window-controller-contract.js";
-import { MutationOutcomeKind } from "../src/tab-mutation-policy.js";
+} from "../dist/src/window-controller-contract.js";
+import { MutationOutcomeKind } from "../dist/src/tab-mutation-policy.js";
 
 function liveTab(id, index, windowId, extras = {}) {
   return { id, index, windowId, url: "https://example.com/", ...extras };
@@ -18,15 +19,15 @@ function liveWindow(id, tabs) {
 function chromeForActivation(updateResult) {
   return {
     windows: {
-      get: jest.fn().mockResolvedValue({ id: 10, type: "normal" }),
-      getAll: jest.fn().mockResolvedValue([]),
+      get: vi.fn().mockResolvedValue({ id: 10, type: "normal" }),
+      getAll: vi.fn().mockResolvedValue([]),
     },
     tabs: {
-      get: jest.fn(async (tabId) => ({ id: tabId, windowId: 10 })),
-      update: jest.fn().mockResolvedValue(updateResult),
-      create: jest.fn(),
-      move: jest.fn(),
-      remove: jest.fn(),
+      get: vi.fn(async (tabId) => ({ id: tabId, windowId: 10 })),
+      update: vi.fn().mockResolvedValue(updateResult),
+      create: vi.fn(),
+      move: vi.fn(),
+      remove: vi.fn(),
     },
   };
 }

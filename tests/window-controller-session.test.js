@@ -1,13 +1,14 @@
-import { createWindowControllerSessionStore } from "../src/window-controller-session.js";
+import { describe, expect, test, vi } from "vitest";
+import { createWindowControllerSessionStore } from "../dist/src/window-controller-session.js";
 import { createDeferred } from "./support/deterministic-operations.js";
 
 function createStorage(initial = {}) {
   const state = { ...initial };
   return {
     state,
-    get: jest.fn(async (key) => ({ [key]: state[key] })),
-    set: jest.fn(async (values) => Object.assign(state, values)),
-    remove: jest.fn(async (key) => {
+    get: vi.fn(async (key) => ({ [key]: state[key] })),
+    set: vi.fn(async (values) => Object.assign(state, values)),
+    remove: vi.fn(async (key) => {
       delete state[key];
     }),
   };
@@ -37,15 +38,15 @@ describe("WindowController storage.session recovery hints", () => {
     const state = { "windowState:10": { activeTabId: 1 } };
     let firstGet = true;
     const storage = {
-      get: jest.fn(async (key) => {
+      get: vi.fn(async (key) => {
         if (firstGet) {
           firstGet = false;
           await gate.promise;
         }
         return { [key]: state[key] };
       }),
-      set: jest.fn(async (values) => Object.assign(state, values)),
-      remove: jest.fn(async (key) => {
+      set: vi.fn(async (values) => Object.assign(state, values)),
+      remove: vi.fn(async (key) => {
         delete state[key];
       }),
     };

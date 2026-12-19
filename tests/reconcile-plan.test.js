@@ -1,7 +1,8 @@
+import { describe, expect, test } from "vitest";
 import {
   planReconciliation,
   ReconcilePlanKind,
-} from "../src/reconcile-plan.js";
+} from "../dist/src/reconcile-plan.js";
 
 function tab(id, index, isAnchor = false) {
   return { id, index, isAnchor };

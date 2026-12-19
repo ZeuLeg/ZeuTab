@@ -35,7 +35,6 @@ module.exports = [
       ecmaVersion: 2022,
       sourceType: "module",
       globals: {
-        ...globals.jest,
         ...globals.node,
         chrome: "readonly",
       },

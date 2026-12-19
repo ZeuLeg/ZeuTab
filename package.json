@@ -4,7 +4,7 @@
   "private": true,
   "description": "Keeps a new tab always anchored at the right of every window.",
   "scripts": {
-    "test": "jest",
+    "test": "vitest run",
     "test:e2e": "node --test --test-reporter=spec --test-force-exit e2e/*.test.mjs",
     "test:product-e2e": "node --test --test-reporter=spec --test-force-exit e2e/zeutab.e2e.test.mjs",
     "test:event-model": "node --test --test-reporter=spec --test-force-exit e2e/chrome-worker-harness-characterization.e2e.test.mjs e2e/chrome-event-characterization.e2e.test.mjs e2e/chrome-cold-wake-characterization.e2e.test.mjs",
@@ -20,26 +20,16 @@
     "pretest:product-e2e": "npm run build"
   },
   "devDependencies": {
-    "@babel/core": "^7.24.0",
-    "@babel/preset-env": "^7.24.0",
+    "@eslint/js": "^9.39.4",
     "@types/chrome": "^0.1.43",
     "@typescript-eslint/eslint-plugin": "^8.76.0",
     "@typescript-eslint/parser": "^8.76.0",
-    "babel-jest": "^29.7.0",
     "eslint": "^9.0.0",
     "eslint-config-prettier": "^9.0.0",
     "fflate": "^0.8.4",
     "globals": "^15.0.0",
-    "jest": "^29.7.0",
     "prettier": "^3.2.0",
-    "typescript": "~5.9"
-  },
-  "jest": {
-    "testMatch": [
-      "<rootDir>/tests/**/*.test.js"
-    ],
-    "moduleNameMapper": {
-      "^\\.\\./(?:\\.\\./)?src/(.+)\\.js$": "<rootDir>/dist/src/$1.js"
-    }
+    "typescript": "~5.9",
+    "vitest": "^5.1.2"
   }
 }

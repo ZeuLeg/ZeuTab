@@ -1,9 +1,10 @@
-import { createWindowController } from "../src/window-controller.js";
+import { describe, expect, test, vi } from "vitest";
+import { createWindowController } from "../dist/src/window-controller.js";
 import {
   ControllerEventKind,
   ControllerPhase,
-} from "../src/window-controller-contract.js";
-import { MutationOutcomeKind } from "../src/tab-mutation-policy.js";
+} from "../dist/src/window-controller-contract.js";
+import { MutationOutcomeKind } from "../dist/src/tab-mutation-policy.js";
 import { createDeferred } from "./support/deterministic-operations.js";
 
 const WINDOW_ID = 10;
@@ -25,18 +26,18 @@ const defaultSnapshot = () => snapshot([tab(1, 0), tab(3, 1, true)]);
 
 function createAdapter(overrides = {}) {
   return {
-    readWindowSnapshot: jest.fn(async () => success({ snapshot: defaultSnapshot() })),
-    createRightmostAnchor: jest.fn(async () => success({ tabId: 4 })),
-    activateTab: jest.fn(async () => success()),
-    moveTabRight: jest.fn(async () => success()),
-    removeTabs: jest.fn(async () => success()),
+    readWindowSnapshot: vi.fn(async () => success({ snapshot: defaultSnapshot() })),
+    createRightmostAnchor: vi.fn(async () => success({ tabId: 4 })),
+    activateTab: vi.fn(async () => success()),
+    moveTabRight: vi.fn(async () => success()),
+    removeTabs: vi.fn(async () => success()),
     ...overrides,
   };
 }
 
 function createManualScheduler() {
   const entries = [];
-  const schedule = jest.fn((callback, delayMs) => {
+  const schedule = vi.fn((callback, delayMs) => {
     const entry = { callback, delayMs, cancelled: false };
     entries.push(entry);
     return () => {
@@ -78,7 +79,7 @@ async function readyController({
 describe("production WindowController", () => {
   test("direct focus stays on the hot path and completes through the reducer", async () => {
     const { adapter, controller } = await readyController();
-    jest.clearAllMocks();
+    vi.clearAllMocks();
 
     const result = controller.dispatch({
       kind: ControllerEventKind.TAB_REMOVED,
@@ -99,7 +100,7 @@ describe("production WindowController", () => {
 
   test("known-anchor tab-gone takes exactly one live recovery path", async () => {
     const { adapter, controller } = await readyController();
-    jest.clearAllMocks();
+    vi.clearAllMocks();
     adapter.activateTab
       .mockResolvedValueOnce(outcome(MutationOutcomeKind.TAB_GONE))
       .mockResolvedValue(success());
@@ -129,7 +130,7 @@ describe("production WindowController", () => {
       activeTabId: 3,
       anchorTabId: 3,
     });
-    jest.clearAllMocks();
+    vi.clearAllMocks();
 
     adapter.readWindowSnapshot
       .mockResolvedValueOnce(
@@ -159,10 +160,10 @@ describe("production WindowController", () => {
   test("delayed focus completion cannot overwrite newer activation evidence", async () => {
     const focus = createDeferred();
     const adapter = createAdapter({
-      activateTab: jest.fn(() => focus.promise),
+      activateTab: vi.fn(() => focus.promise),
     });
     const { controller } = await readyController({ adapter });
-    jest.clearAllMocks();
+    vi.clearAllMocks();
 
     controller.dispatch({
       kind: ControllerEventKind.TAB_REMOVED,
@@ -181,9 +182,9 @@ describe("production WindowController", () => {
 
   test("window removal is terminal while focus work is outstanding", async () => {
     const focus = createDeferred();
-    const adapter = createAdapter({ activateTab: jest.fn(() => focus.promise) });
+    const adapter = createAdapter({ activateTab: vi.fn(() => focus.promise) });
     const { controller } = await readyController({ adapter });
-    jest.clearAllMocks();
+    vi.clearAllMocks();
 
     controller.dispatch({
       kind: ControllerEventKind.TAB_REMOVED,
@@ -244,7 +245,7 @@ describe("production WindowController", () => {
     },
   ])("executes planner kind $name without re-planning policy", async (scenario) => {
     const { adapter, controller } = await readyController();
-    jest.clearAllMocks();
+    vi.clearAllMocks();
     adapter.createRightmostAnchor.mockResolvedValue(success({ tabId: 9 }));
     adapter.readWindowSnapshot
       .mockResolvedValueOnce(success({ snapshot: scenario.initial }))
@@ -279,11 +280,11 @@ describe("production WindowController", () => {
     const remove = createDeferred();
     const focus = createDeferred();
     const adapter = createAdapter({
-      removeTabs: jest.fn(() => remove.promise),
-      activateTab: jest.fn(() => focus.promise),
+      removeTabs: vi.fn(() => remove.promise),
+      activateTab: vi.fn(() => focus.promise),
     });
     const { controller } = await readyController({ adapter });
-    jest.clearAllMocks();
+    vi.clearAllMocks();
     adapter.readWindowSnapshot.mockResolvedValue(
       success({
         snapshot: snapshot([
@@ -314,7 +315,7 @@ describe("production WindowController", () => {
   test("ownership lost while snapshot read is pending prevents the first mutation", async () => {
     const read = createDeferred();
     const adapter = createAdapter({
-      readWindowSnapshot: jest.fn(() => read.promise),
+      readWindowSnapshot: vi.fn(() => read.promise),
     });
     const controller = createWindowController({ windowId: WINDOW_ID, adapter });
     controller.dispatch({
@@ -344,7 +345,7 @@ describe("production WindowController", () => {
     const { adapter, controller } = await readyController({
       schedule: scheduler.schedule,
     });
-    jest.clearAllMocks();
+    vi.clearAllMocks();
     scheduler.schedule.mockClear();
     const moving = snapshot([tab(3, 0, true), tab(7, 1)]);
     const valid = snapshot([tab(7, 0), tab(3, 1, true)]);
@@ -376,7 +377,7 @@ describe("production WindowController", () => {
     const { adapter, controller } = await readyController({
       schedule: scheduler.schedule,
     });
-    jest.clearAllMocks();
+    vi.clearAllMocks();
     scheduler.schedule.mockClear();
     adapter.readWindowSnapshot.mockResolvedValue(
       success({ snapshot: snapshot([tab(3, 0, true), tab(7, 1)]) })
@@ -402,7 +403,7 @@ describe("production WindowController", () => {
     const { adapter, controller } = await readyController({
       schedule: scheduler.schedule,
     });
-    jest.clearAllMocks();
+    vi.clearAllMocks();
     scheduler.schedule.mockClear();
     const moving = snapshot([tab(3, 0, true), tab(7, 1)]);
     const valid = snapshot([tab(7, 0), tab(3, 1, true)]);
@@ -435,7 +436,7 @@ describe("production WindowController", () => {
     const { adapter, controller } = await readyController({
       schedule: scheduler.schedule,
     });
-    jest.clearAllMocks();
+    vi.clearAllMocks();
     scheduler.schedule.mockClear();
     adapter.readWindowSnapshot.mockResolvedValue(
       success({ snapshot: snapshot([tab(3, 0, true), tab(7, 1)]) })
@@ -458,7 +459,7 @@ describe("production WindowController", () => {
   test("repeated structural events coalesce to one follow-up reconciliation", async () => {
     const firstRead = createDeferred();
     const { adapter, controller } = await readyController();
-    jest.clearAllMocks();
+    vi.clearAllMocks();
     adapter.readWindowSnapshot
       .mockImplementationOnce(() => firstRead.promise)
       .mockResolvedValue(success({ snapshot: defaultSnapshot() }));
@@ -480,7 +481,7 @@ describe("production WindowController", () => {
   test("two controller instances keep window ownership independent", async () => {
     const firstAdapter = createAdapter();
     const secondAdapter = createAdapter({
-      readWindowSnapshot: jest.fn(async () =>
+      readWindowSnapshot: vi.fn(async () =>
         success({ snapshot: snapshot([tab(20, 0), tab(30, 1, true)]) })
       ),
     });
@@ -500,7 +501,7 @@ describe("production WindowController", () => {
       anchorTabId: 30,
     });
     await flushAsync();
-    jest.clearAllMocks();
+    vi.clearAllMocks();
 
     first.dispatch({
       kind: ControllerEventKind.TAB_REMOVED,

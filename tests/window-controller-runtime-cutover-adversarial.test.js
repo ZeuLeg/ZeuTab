@@ -1,5 +1,6 @@
-import { createWindowControllerRuntime } from "../src/window-controller-runtime.js";
-import { MutationOutcomeKind } from "../src/tab-mutation-policy.js";
+import { describe, expect, test, vi } from "vitest";
+import { createWindowControllerRuntime } from "../dist/src/window-controller-runtime.js";
+import { MutationOutcomeKind } from "../dist/src/tab-mutation-policy.js";
 import { createDeferred } from "./support/deterministic-operations.js";
 
 const success = (details = {}) => ({
@@ -19,29 +20,29 @@ const bootstrap = (windowId, activeTabId = 1, anchorTabId = 3) => ({
 
 function createAdapter(overrides = {}) {
   return {
-    readNormalWindowBootstraps: jest.fn(async () =>
+    readNormalWindowBootstraps: vi.fn(async () =>
       success({ windowBootstraps: [] })
     ),
-    readWindowBootstrap: jest.fn(async () => ({
+    readWindowBootstrap: vi.fn(async () => ({
       kind: MutationOutcomeKind.WINDOW_GONE,
     })),
-    readWindowSnapshot: jest.fn(async () =>
+    readWindowSnapshot: vi.fn(async () =>
       success({ snapshot: snapshot([tab(1, 0), tab(3, 1, true)]) })
     ),
-    createRightmostAnchor: jest.fn(async () => success({ tabId: 3 })),
-    activateTab: jest.fn(async () => success()),
-    moveTabRight: jest.fn(async () => success()),
-    removeTabs: jest.fn(async () => success()),
+    createRightmostAnchor: vi.fn(async () => success({ tabId: 3 })),
+    activateTab: vi.fn(async () => success()),
+    moveTabRight: vi.fn(async () => success()),
+    removeTabs: vi.fn(async () => success()),
     ...overrides,
   };
 }
 
 function createSessionStore(overrides = {}) {
   return {
-    readActiveTabHint: jest.fn(async () => null),
-    seedActiveTabHint: jest.fn(async () => undefined),
-    writeActiveTabHint: jest.fn(async () => undefined),
-    clearWindow: jest.fn(async () => undefined),
+    readActiveTabHint: vi.fn(async () => null),
+    seedActiveTabHint: vi.fn(async () => undefined),
+    writeActiveTabHint: vi.fn(async () => undefined),
+    clearWindow: vi.fn(async () => undefined),
     ...overrides,
   };
 }
@@ -53,7 +54,7 @@ async function flushAsync(turns = 20) {
 describe("WindowController runtime cutover adversarial bootstrap", () => {
   test("malformed successful global bootstrap remains retryable instead of permanently completing", async () => {
     const adapter = createAdapter({
-      readNormalWindowBootstraps: jest
+      readNormalWindowBootstraps: vi
         .fn()
         .mockResolvedValueOnce(success({ windowBootstraps: null }))
         .mockResolvedValueOnce(
@@ -63,7 +64,7 @@ describe("WindowController runtime cutover adversarial bootstrap", () => {
     const runtime = createWindowControllerRuntime({
       adapter,
       sessionStore: createSessionStore(),
-      logger: { warn: jest.fn() },
+      logger: { warn: vi.fn() },
     });
 
     await runtime.bootstrapAllWindows();
@@ -78,7 +79,7 @@ describe("WindowController runtime cutover adversarial bootstrap", () => {
 
   test("a malformed entry cannot make a partially applied global bootstrap terminal", async () => {
     const adapter = createAdapter({
-      readNormalWindowBootstraps: jest
+      readNormalWindowBootstraps: vi
         .fn()
         .mockResolvedValueOnce(
           success({
@@ -95,7 +96,7 @@ describe("WindowController runtime cutover adversarial bootstrap", () => {
     const runtime = createWindowControllerRuntime({
       adapter,
       sessionStore: createSessionStore(),
-      logger: { warn: jest.fn() },
+      logger: { warn: vi.fn() },
     });
 
     await runtime.bootstrapAllWindows();
@@ -112,7 +113,7 @@ describe("WindowController runtime cutover adversarial bootstrap", () => {
 
   test("fatal global bootstrap remains retryable", async () => {
     const adapter = createAdapter({
-      readNormalWindowBootstraps: jest
+      readNormalWindowBootstraps: vi
         .fn()
         .mockResolvedValueOnce({ kind: MutationOutcomeKind.FATAL })
         .mockResolvedValueOnce(success({ windowBootstraps: [bootstrap(10)] })),
@@ -120,7 +121,7 @@ describe("WindowController runtime cutover adversarial bootstrap", () => {
     const runtime = createWindowControllerRuntime({
       adapter,
       sessionStore: createSessionStore(),
-      logger: { warn: jest.fn() },
+      logger: { warn: vi.fn() },
     });
 
     await runtime.bootstrapAllWindows();
@@ -134,7 +135,7 @@ describe("WindowController runtime cutover adversarial bootstrap", () => {
   test("a late global bootstrap cannot resurrect a window removed while the bulk read is pending", async () => {
     const bulkRead = createDeferred();
     const adapter = createAdapter({
-      readNormalWindowBootstraps: jest.fn(() => bulkRead.promise),
+      readNormalWindowBootstraps: vi.fn(() => bulkRead.promise),
     });
     const sessionStore = createSessionStore();
     const runtime = createWindowControllerRuntime({ adapter, sessionStore });
@@ -169,15 +170,15 @@ describe("WindowController runtime cutover adversarial bootstrap", () => {
 
   test("session read rejection cannot authorize cold focus", async () => {
     const adapter = createAdapter({
-      readWindowBootstrap: jest.fn(async () =>
+      readWindowBootstrap: vi.fn(async () =>
         success({ activeTabId: 2, snapshot: snapshot([tab(2, 0), tab(3, 1, true)]) })
       ),
     });
-    const logger = { warn: jest.fn() };
+    const logger = { warn: vi.fn() };
     const runtime = createWindowControllerRuntime({
       adapter,
       sessionStore: createSessionStore({
-        readActiveTabHint: jest.fn(async () => {
+        readActiveTabHint: vi.fn(async () => {
           throw new Error("session read rejected");
         }),
       }),
@@ -197,15 +198,15 @@ describe("WindowController runtime cutover adversarial bootstrap", () => {
 
   test("session activation write rejection does not block live controller routing", async () => {
     const adapter = createAdapter({
-      readWindowBootstrap: jest.fn(async () =>
+      readWindowBootstrap: vi.fn(async () =>
         success({ activeTabId: 2, snapshot: snapshot([tab(2, 0), tab(3, 1, true)]) })
       ),
     });
-    const logger = { warn: jest.fn() };
+    const logger = { warn: vi.fn() };
     const runtime = createWindowControllerRuntime({
       adapter,
       sessionStore: createSessionStore({
-        writeActiveTabHint: jest.fn(async () => {
+        writeActiveTabHint: vi.fn(async () => {
           throw new Error("session write rejected");
         }),
       }),

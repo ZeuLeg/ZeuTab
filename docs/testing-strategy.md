@@ -19,6 +19,8 @@ Tests are part of ZeuTab's design. The suite must detect incorrect Chrome assump
 
 ### 1. Pure unit / generated tests
 
+Vitest runs the unit suite against the freshly compiled JavaScript in `dist/src` (not transformed TypeScript source). Real-browser tests continue to use the native Node.js test runner.
+
 Cover:
 
 - anchor classification,

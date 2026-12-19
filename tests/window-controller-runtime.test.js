@@ -1,5 +1,6 @@
-import { createWindowControllerRuntime } from "../src/window-controller-runtime.js";
-import { MutationOutcomeKind } from "../src/tab-mutation-policy.js";
+import { describe, expect, test, vi } from "vitest";
+import { createWindowControllerRuntime } from "../dist/src/window-controller-runtime.js";
+import { MutationOutcomeKind } from "../dist/src/tab-mutation-policy.js";
 import { createDeferred } from "./support/deterministic-operations.js";
 
 const success = (details = {}) => ({
@@ -32,32 +33,32 @@ function bootstrap(windowId, activeTabId = 1, anchorTabId = 3) {
 
 function createAdapter(overrides = {}) {
   return {
-    readNormalWindowBootstraps: jest.fn(async () => success({ windowBootstraps: [] })),
-    readWindowBootstrap: jest.fn(async (windowId) =>
+    readNormalWindowBootstraps: vi.fn(async () => success({ windowBootstraps: [] })),
+    readWindowBootstrap: vi.fn(async (windowId) =>
       success({
         activeTabId: 1,
         snapshot: validSnapshot(1, windowId + 100),
       })
     ),
-    readWindowSnapshot: jest.fn(async (windowId) =>
+    readWindowSnapshot: vi.fn(async (windowId) =>
       success({ snapshot: validSnapshot(1, windowId + 100) })
     ),
-    createRightmostAnchor: jest.fn(async () => success({ tabId: 99 })),
-    activateTab: jest.fn(async () => success()),
-    moveTabRight: jest.fn(async () => success()),
-    removeTabs: jest.fn(async () => success()),
-    removeOrphanedAnchor: jest.fn(async () => success({ removed: false })),
-    readTabAnchorStatus: jest.fn(async () => success({ isAnchor: false, windowId: 20 })),
+    createRightmostAnchor: vi.fn(async () => success({ tabId: 99 })),
+    activateTab: vi.fn(async () => success()),
+    moveTabRight: vi.fn(async () => success()),
+    removeTabs: vi.fn(async () => success()),
+    removeOrphanedAnchor: vi.fn(async () => success({ removed: false })),
+    readTabAnchorStatus: vi.fn(async () => success({ isAnchor: false, windowId: 20 })),
     ...overrides,
   };
 }
 
 function createSessionStore(overrides = {}) {
   return {
-    readActiveTabHint: jest.fn(async () => null),
-    seedActiveTabHint: jest.fn(async () => undefined),
-    writeActiveTabHint: jest.fn(async () => undefined),
-    clearWindow: jest.fn(async () => undefined),
+    readActiveTabHint: vi.fn(async () => null),
+    seedActiveTabHint: vi.fn(async () => undefined),
+    writeActiveTabHint: vi.fn(async () => undefined),
+    clearWindow: vi.fn(async () => undefined),
     ...overrides,
   };
 }
@@ -72,7 +73,7 @@ describe("WindowController production runtime", () => {
 
   test("detach of the last content tab asks the adapter to clean the source window", async () => {
     const adapter = createAdapter({
-      readNormalWindowBootstraps: jest.fn(async () =>
+      readNormalWindowBootstraps: vi.fn(async () =>
         success({ windowBootstraps: [bootstrap(10, 1, 3), bootstrap(20, 7, 9)] })
       ),
     });
@@ -95,10 +96,10 @@ describe("WindowController production runtime", () => {
 
   test("moving the known anchor does not close an intentional blank window", async () => {
     const adapter = createAdapter({
-      readNormalWindowBootstraps: jest.fn(async () =>
+      readNormalWindowBootstraps: vi.fn(async () =>
         success({ windowBootstraps: [bootstrap(10, 1, 3)] })
       ),
-      readWindowSnapshot: jest.fn(async () =>
+      readWindowSnapshot: vi.fn(async () =>
         success({ snapshot: validSnapshot(1, 3) })
       ),
     });
@@ -118,7 +119,7 @@ describe("WindowController production runtime", () => {
   test("unvalidated detached windows never invoke destructive cleanup", async () => {
     const pending = createDeferred();
     const adapter = createAdapter({
-      readWindowBootstrap: jest.fn(() => pending.promise),
+      readWindowBootstrap: vi.fn(() => pending.promise),
     });
     const runtime = createWindowControllerRuntime({
       adapter,
@@ -136,7 +137,7 @@ describe("WindowController production runtime", () => {
   test("an unseeded detached source is validated after the move completes", async () => {
     const pending = createDeferred();
     const adapter = createAdapter({
-      readWindowBootstrap: jest.fn((windowId) =>
+      readWindowBootstrap: vi.fn((windowId) =>
         windowId === 77
           ? pending.promise
           : Promise.resolve(success({ activeTabId: 1, snapshot: validSnapshot(1, 3) }))
@@ -160,8 +161,8 @@ describe("WindowController production runtime", () => {
 
   test("a moved New Tab cannot close an intentionally blank source window", async () => {
     const adapter = createAdapter({
-      readTabAnchorStatus: jest.fn(async () => success({ isAnchor: true, windowId: 20 })),
-      readNormalWindowBootstraps: jest.fn(async () =>
+      readTabAnchorStatus: vi.fn(async () => success({ isAnchor: true, windowId: 20 })),
+      readNormalWindowBootstraps: vi.fn(async () =>
         success({ windowBootstraps: [bootstrap(10, 1, 3), bootstrap(20, 7, 9)] })
       ),
     });
@@ -179,10 +180,10 @@ describe("WindowController production runtime", () => {
 
   test("one bounded second cleanup handles exhausted drag editing restrictions", async () => {
     const adapter = createAdapter({
-      readNormalWindowBootstraps: jest.fn(async () =>
+      readNormalWindowBootstraps: vi.fn(async () =>
         success({ windowBootstraps: [bootstrap(10, 1, 3), bootstrap(20, 7, 9)] })
       ),
-      removeOrphanedAnchor: jest
+      removeOrphanedAnchor: vi
         .fn()
         .mockResolvedValueOnce({ kind: MutationOutcomeKind.TRANSIENT_EXHAUSTED })
         .mockResolvedValueOnce(success({ removed: true })),
@@ -201,10 +202,10 @@ describe("WindowController production runtime", () => {
 
   test("a fresh tab arriving in source is respected by adapter before cleanup", async () => {
     const adapter = createAdapter({
-      readNormalWindowBootstraps: jest.fn(async () =>
+      readNormalWindowBootstraps: vi.fn(async () =>
         success({ windowBootstraps: [bootstrap(10, 1, 3), bootstrap(20, 7, 9)] })
       ),
-      removeOrphanedAnchor: jest.fn(async () => success({ removed: false })),
+      removeOrphanedAnchor: vi.fn(async () => success({ removed: false })),
     });
     const runtime = createWindowControllerRuntime({
       adapter,
@@ -220,12 +221,12 @@ describe("WindowController production runtime", () => {
 
   test("bootstraps one controller per live normal window from validated active identity", async () => {
     const adapter = createAdapter({
-      readNormalWindowBootstraps: jest.fn(async () =>
+      readNormalWindowBootstraps: vi.fn(async () =>
         success({
           windowBootstraps: [bootstrap(10, 1, 3), bootstrap(20, 7, 9)],
         })
       ),
-      readWindowSnapshot: jest.fn(async (windowId) =>
+      readWindowSnapshot: vi.fn(async (windowId) =>
         success({
           snapshot:
             windowId === 10 ? validSnapshot(1, 3) : validSnapshot(7, 9),
@@ -251,11 +252,11 @@ describe("WindowController production runtime", () => {
   test("a newer activation during bootstrap prevents a stale seed from overwriting it", async () => {
     const allWindows = createDeferred();
     const adapter = createAdapter({
-      readNormalWindowBootstraps: jest.fn(() => allWindows.promise),
-      readWindowBootstrap: jest.fn(async () =>
+      readNormalWindowBootstraps: vi.fn(() => allWindows.promise),
+      readWindowBootstrap: vi.fn(async () =>
         success({ activeTabId: 2, snapshot: validSnapshot(2, 3) })
       ),
-      readWindowSnapshot: jest.fn(async () =>
+      readWindowSnapshot: vi.fn(async () =>
         success({ snapshot: validSnapshot(2, 3) })
       ),
     });
@@ -275,7 +276,7 @@ describe("WindowController production runtime", () => {
   test("unknown non-normal windows cannot mutate before live type validation", async () => {
     const oneWindow = createDeferred();
     const adapter = createAdapter({
-      readWindowBootstrap: jest.fn(() => oneWindow.promise),
+      readWindowBootstrap: vi.fn(() => oneWindow.promise),
     });
     const runtime = createWindowControllerRuntime({
       adapter,
@@ -308,7 +309,7 @@ describe("WindowController production runtime", () => {
     const oneWindow = createDeferred();
     const sessionStore = createSessionStore();
     const adapter = createAdapter({
-      readWindowBootstrap: jest.fn(() => oneWindow.promise),
+      readWindowBootstrap: vi.fn(() => oneWindow.promise),
     });
     const runtime = createWindowControllerRuntime({ adapter, sessionStore });
     await runtime.bootstrapAllWindows();
@@ -325,12 +326,12 @@ describe("WindowController production runtime", () => {
 
   test("detach and attach route independently to source and destination controllers", async () => {
     const adapter = createAdapter({
-      readNormalWindowBootstraps: jest.fn(async () =>
+      readNormalWindowBootstraps: vi.fn(async () =>
         success({
           windowBootstraps: [bootstrap(10, 1, 3), bootstrap(20, 7, 9)],
         })
       ),
-      readWindowSnapshot: jest.fn(async (windowId) =>
+      readWindowSnapshot: vi.fn(async (windowId) =>
         success({
           snapshot:
             windowId === 10 ? validSnapshot(2, 3) : validSnapshot(7, 9),
@@ -357,16 +358,16 @@ describe("WindowController production runtime", () => {
   test("cold removal may use a matching session active-id only as a controller recovery hint", async () => {
     const allWindows = createDeferred();
     const adapter = createAdapter({
-      readNormalWindowBootstraps: jest.fn(() => allWindows.promise),
-      readWindowBootstrap: jest.fn(async () =>
+      readNormalWindowBootstraps: vi.fn(() => allWindows.promise),
+      readWindowBootstrap: vi.fn(async () =>
         success({ activeTabId: 2, snapshot: validSnapshot(2, 3) })
       ),
-      readWindowSnapshot: jest.fn(async () =>
+      readWindowSnapshot: vi.fn(async () =>
         success({ snapshot: validSnapshot(2, 3) })
       ),
     });
     const sessionStore = createSessionStore({
-      readActiveTabHint: jest.fn(async () => 1),
+      readActiveTabHint: vi.fn(async () => 1),
     });
     const runtime = createWindowControllerRuntime({ adapter, sessionStore });
 
@@ -382,17 +383,17 @@ describe("WindowController production runtime", () => {
 
   test("one replacement activation after a cold remove does not erase the matching recovery hint", async () => {
     const adapter = createAdapter({
-      readWindowBootstrap: jest.fn(async () =>
+      readWindowBootstrap: vi.fn(async () =>
         success({ activeTabId: 2, snapshot: validSnapshot(2, 3) })
       ),
-      readWindowSnapshot: jest.fn(async () =>
+      readWindowSnapshot: vi.fn(async () =>
         success({ snapshot: validSnapshot(2, 3) })
       ),
     });
     const hint = createDeferred();
     const runtime = createWindowControllerRuntime({
       adapter,
-      sessionStore: createSessionStore({ readActiveTabHint: jest.fn(() => hint.promise) }),
+      sessionStore: createSessionStore({ readActiveTabHint: vi.fn(() => hint.promise) }),
     });
     await runtime.bootstrapAllWindows();
 
@@ -408,18 +409,18 @@ describe("WindowController production runtime", () => {
   test("cold background close and switch-then-close-old never focus from a stale session hint", async () => {
     const backgroundAll = createDeferred();
     const backgroundAdapter = createAdapter({
-      readNormalWindowBootstraps: jest.fn(() => backgroundAll.promise),
-      readWindowBootstrap: jest.fn(async () =>
+      readNormalWindowBootstraps: vi.fn(() => backgroundAll.promise),
+      readWindowBootstrap: vi.fn(async () =>
         success({ activeTabId: 2, snapshot: validSnapshot(2, 3) })
       ),
-      readWindowSnapshot: jest.fn(async () =>
+      readWindowSnapshot: vi.fn(async () =>
         success({ snapshot: validSnapshot(2, 3) })
       ),
     });
     const backgroundRuntime = createWindowControllerRuntime({
       adapter: backgroundAdapter,
       sessionStore: createSessionStore({
-        readActiveTabHint: jest.fn(async () => 2),
+        readActiveTabHint: vi.fn(async () => 2),
       }),
     });
     const backgroundBoot = backgroundRuntime.bootstrapAllWindows();
@@ -435,18 +436,18 @@ describe("WindowController production runtime", () => {
 
     const switchAll = createDeferred();
     const switchAdapter = createAdapter({
-      readNormalWindowBootstraps: jest.fn(() => switchAll.promise),
-      readWindowBootstrap: jest.fn(async () =>
+      readNormalWindowBootstraps: vi.fn(() => switchAll.promise),
+      readWindowBootstrap: vi.fn(async () =>
         success({ activeTabId: 2, snapshot: validSnapshot(2, 3) })
       ),
-      readWindowSnapshot: jest.fn(async () =>
+      readWindowSnapshot: vi.fn(async () =>
         success({ snapshot: validSnapshot(2, 3) })
       ),
     });
     const switchRuntime = createWindowControllerRuntime({
       adapter: switchAdapter,
       sessionStore: createSessionStore({
-        readActiveTabHint: jest.fn(async () => 1),
+        readActiveTabHint: vi.fn(async () => 1),
       }),
     });
     const switchBoot = switchRuntime.bootstrapAllWindows();

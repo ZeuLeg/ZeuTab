@@ -1,4 +1,5 @@
-import { isAnchorTab, isCommittedAnchorTab } from "../src/anchor.js";
+import { describe, expect, test } from "vitest";
+import { isAnchorTab, isCommittedAnchorTab } from "../dist/src/anchor.js";
 
 describe("isAnchorTab", () => {
   test("public New Tab URL counts as anchor", () => {

@@ -1,9 +1,10 @@
+import { describe, expect, test, vi } from "vitest";
 import {
   createChromeAdapter,
   normalizeWindowSnapshot,
-} from "../src/chrome-adapter.js";
-import { planReconciliation, ReconcilePlanKind } from "../src/reconcile-plan.js";
-import { MutationOutcomeKind } from "../src/tab-mutation-policy.js";
+} from "../dist/src/chrome-adapter.js";
+import { planReconciliation, ReconcilePlanKind } from "../dist/src/reconcile-plan.js";
+import { MutationOutcomeKind } from "../dist/src/tab-mutation-policy.js";
 import {
   createCallRecorder,
   createDeferred,
@@ -34,15 +35,15 @@ function liveWindow(tabs = [], extras = {}) {
 function setupChrome({ tabs = [tab(1, 0)], window = liveWindow(tabs) } = {}) {
   return {
     windows: {
-      get: jest.fn().mockResolvedValue(window),
-      getAll: jest.fn().mockResolvedValue([window]),
+      get: vi.fn().mockResolvedValue(window),
+      getAll: vi.fn().mockResolvedValue([window]),
     },
     tabs: {
-      get: jest.fn(async (tabId) => ({ id: tabId, windowId: 10, url: "chrome://newtab/", pinned: false, groupId: -1 })),
-      create: jest.fn().mockResolvedValue({ id: 99, windowId: 10 }),
-      update: jest.fn(async (tabId) => ({ id: tabId, windowId: 10 })),
-      move: jest.fn(async (tabId) => ({ id: tabId, windowId: 10 })),
-      remove: jest.fn().mockResolvedValue(undefined),
+      get: vi.fn(async (tabId) => ({ id: tabId, windowId: 10, url: "chrome://newtab/", pinned: false, groupId: -1 })),
+      create: vi.fn().mockResolvedValue({ id: 99, windowId: 10 }),
+      update: vi.fn(async (tabId) => ({ id: tabId, windowId: 10 })),
+      move: vi.fn(async (tabId) => ({ id: tabId, windowId: 10 })),
+      remove: vi.fn().mockResolvedValue(undefined),
     },
   };
 }
