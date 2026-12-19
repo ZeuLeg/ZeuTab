@@ -10,7 +10,7 @@ Her normal Chrome penceresinin en sağında bir gerçek Yeni Sekme sayfasını h
 - Bu sekmeden başka bir sayfaya gittiğinizde yeni bir boş sekme hazırlar.
 - Aktif sekmeyi kapattığınızda Yeni Sekme sayfasına dönmenizi sağlar.
 - Arka plandaki sekmeleri kapatırken odağı değiştirmez.
-- Fazladan gerçek Yeni Sekme sayfalarını kapatır.
+- Fazladan sabitlenmemiş ve gruplandırılmamış gerçek Yeni Sekme sayfalarını kapatır; sabitlenmiş ve gruplanmış sekmeleri korur.
 
 Ayar, hesap veya özel Yeni Sekme tasarımı gerektirmez. Bu belirli sekme düzenini tercih eden masaüstü Chrome kullanıcıları için geliştirilmiştir.
 

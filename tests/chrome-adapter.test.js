@@ -38,7 +38,7 @@ function setupChrome({ tabs = [tab(1, 0)], window = liveWindow(tabs) } = {}) {
       getAll: jest.fn().mockResolvedValue([window]),
     },
     tabs: {
-      get: jest.fn(async (tabId) => ({ id: tabId, windowId: 10 })),
+      get: jest.fn(async (tabId) => ({ id: tabId, windowId: 10, url: "chrome://newtab/", pinned: false, groupId: -1 })),
       create: jest.fn().mockResolvedValue({ id: 99, windowId: 10 }),
       update: jest.fn(async (tabId) => ({ id: tabId, windowId: 10 })),
       move: jest.fn(async (tabId) => ({ id: tabId, windowId: 10 })),
@@ -415,6 +415,35 @@ describe("Chrome adapter mutations", () => {
     expect(chromeApi.tabs.move).not.toHaveBeenCalled();
   });
 
+  test.each([
+    { pinned: true },
+    { groupId: 0 },
+    { pendingUrl: "https://example.com/" },
+  ])("does not move a stale anchor with %j", async (change) => {
+    const chromeApi = setupChrome();
+    chromeApi.tabs.get.mockResolvedValue(tab(1, 0, { url: "chrome://newtab/", ...change }));
+    const adapter = createChromeAdapter({ chromeApi });
+    await expect(adapter.moveTabRight(10, 1)).resolves.toEqual({
+      kind: MutationOutcomeKind.TAB_GONE,
+      attempts: 1,
+    });
+    expect(chromeApi.tabs.move).not.toHaveBeenCalled();
+  });
+
+  test("revalidates anchor eligibility on each move retry", async () => {
+    const chromeApi = setupChrome();
+    chromeApi.tabs.get
+      .mockResolvedValueOnce(tab(1, 0, { url: "chrome://newtab/" }))
+      .mockResolvedValueOnce(tab(1, 0, { url: "chrome://newtab/", pinned: true }));
+    chromeApi.tabs.move.mockRejectedValueOnce(transientError());
+    const adapter = createChromeAdapter({ chromeApi, sleep: async () => {} });
+    await expect(adapter.moveTabRight(10, 1)).resolves.toEqual({
+      kind: MutationOutcomeKind.TAB_GONE,
+      attempts: 2,
+    });
+    expect(chromeApi.tabs.move).toHaveBeenCalledTimes(1);
+  });
+
   test("removes only duplicate committed anchors from a populated live window", async () => {
     const chromeApi = setupChrome({
       tabs: [
@@ -434,6 +463,8 @@ describe("Chrome adapter mutations", () => {
   });
 
   test.each([
+    ["a pinned New Tab", { url: "chrome://newtab/", pinned: true }],
+    ["a grouped New Tab", { url: "chrome://newtab/", groupId: 0 }],
     ["ordinary content", { url: "https://example.com/" }],
     ["a pending navigation away", { url: "chrome://newtab/", pendingUrl: "https://example.com/" }],
     ["a content tab navigating to New Tab", { url: "https://example.com/", pendingUrl: "chrome://newtab/" }],
@@ -557,6 +588,8 @@ describe("orphan anchor cleanup", () => {
     for (const tabs of [
       [tab(2, 0), tab(3, 1, { url: "chrome://newtab/" })],
       [tab(1, 0)],
+      [tab(3, 0, { url: "chrome://newtab/", pinned: true })],
+      [tab(3, 0, { url: "chrome://newtab/", groupId: 0 })],
       [tab(3, 0, { url: "chrome://newtab/" }), tab(4, 1, { url: "chrome://newtab/" })],
     ]) {
       const chromeApi = setupChrome({ tabs });

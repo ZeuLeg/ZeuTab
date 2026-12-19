@@ -53,6 +53,7 @@ async function launchChrome() {
 }
 
 function isAnchor(tab) {
+  if (tab.pinned || tab.groupId !== -1) return false;
   if (tab.pendingUrl && !NEW_TAB_URLS.has(tab.pendingUrl)) return false;
   return NEW_TAB_URLS.has(tab.url) || NEW_TAB_URLS.has(tab.pendingUrl);
 }
@@ -68,6 +69,7 @@ async function queryTabs(driver, query = {}) {
       pendingUrl: tab.pendingUrl,
       active: tab.active,
       pinned: tab.pinned,
+      groupId: tab.groupId,
     }));
   `);
 }
@@ -359,6 +361,35 @@ test("ZeuTab behavior contract in real Chrome", { timeout: 150000 }, async (t) =
     await waitForInvariant(driver, startupWindowId);
     await waitForInvariant(driver, secondWindowId);
     await driver.evaluate(`await chrome.windows.remove(${secondWindowId}); return true;`);
+  });
+
+  await t.test("preserves a pinned native New Tab and creates an unpinned replacement", async () => {
+    const before = await waitForInvariant(driver, startupWindowId);
+    const pinned = before.tabs.find(isAnchor);
+    await driver.evaluate(`await chrome.tabs.update(${pinned.id}, { pinned: true }); return true;`);
+    const after = await waitForInvariant(driver, startupWindowId);
+    assert.equal(after.tabs.find((tab) => tab.id === pinned.id)?.pinned, true);
+    assert.notEqual(after.tabs.find(isAnchor).id, pinned.id);
+    await driver.evaluate(`await chrome.tabs.remove(${pinned.id}); return true;`);
+    await waitForInvariant(driver, startupWindowId);
+  });
+
+  await t.test("preserves New Tabs and content inside a user tab group", async () => {
+    const contentId = await driver.evaluate(`
+      const tab = await chrome.tabs.create({ windowId: ${startupWindowId}, url: "about:blank", active: false });
+      return tab.id;
+    `);
+    const before = await waitForInvariant(driver, startupWindowId);
+    const grouped = before.tabs.find(isAnchor);
+    const groupId = await driver.evaluate(`
+      return chrome.tabs.group({ tabIds: [${contentId}, ${grouped.id}] });
+    `);
+    const after = await waitForInvariant(driver, startupWindowId);
+    assert.equal(after.tabs.find((tab) => tab.id === grouped.id)?.groupId, groupId);
+    assert.equal(after.tabs.find((tab) => tab.id === contentId)?.groupId, groupId);
+    assert.notEqual(after.tabs.find(isAnchor).id, grouped.id);
+    await driver.evaluate(`await chrome.tabs.remove([${contentId}, ${grouped.id}]); return true;`);
+    await waitForInvariant(driver, startupWindowId);
   });
 
   await t.test("disallows incognito access and leaves an isolated private context alone", async () => {

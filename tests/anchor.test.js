@@ -1,4 +1,4 @@
-import { isAnchorTab } from "../src/anchor.js";
+import { isAnchorTab, isCommittedAnchorTab } from "../src/anchor.js";
 
 describe("isAnchorTab", () => {
   test("public New Tab URL counts as anchor", () => {
@@ -36,5 +36,25 @@ describe("isAnchorTab", () => {
 
   test("regular page is not an anchor", () => {
     expect(isAnchorTab({ url: "https://example.com/" })).toBe(false);
+  });
+});
+
+describe("user-organized New Tabs", () => {
+  test.each([
+    { pinned: true, groupId: -1 },
+    { pinned: false, groupId: 0 },
+    { pinned: false, groupId: 7 },
+  ])("protects committed and loading New Tabs with %j", (organization) => {
+    const committed = { url: "chrome://newtab/", ...organization };
+    const loading = { pendingUrl: "chrome://newtab/", ...organization };
+    expect(isAnchorTab(committed)).toBe(false);
+    expect(isCommittedAnchorTab(committed)).toBe(false);
+    expect(isAnchorTab(loading)).toBe(false);
+  });
+
+  test("ordinary ungrouped and unpinned New Tab remains eligible", () => {
+    const tab = { url: "chrome://newtab/", pinned: false, groupId: -1 };
+    expect(isAnchorTab(tab)).toBe(true);
+    expect(isCommittedAnchorTab(tab)).toBe(true);
   });
 });

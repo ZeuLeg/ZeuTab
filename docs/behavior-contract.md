@@ -10,11 +10,11 @@ ZeuTab manages **normal, non-incognito Chrome windows** only. The manifest expli
 
 For every normal, non-incognito Chrome window:
 
-1. Exactly one real Chrome New Tab acts as the **anchor**.
+1. Exactly one unpinned, ungrouped real Chrome New Tab acts as the **anchor**. Pinned and grouped New Tabs are user-organized content: ZeuTab does not move or remove them as anchors.
 2. The anchor is always the rightmost tab.
 3. If multiple anchor tabs exist, ZeuTab converges to one anchor and keeps the rightmost valid one.
 4. If the anchor is moved away from the right edge, ZeuTab returns it to the far right.
-5. If the anchor navigates away from Chrome's New Tab page, it stops being an anchor and ZeuTab creates or selects a replacement.
+5. If the anchor navigates away from Chrome's New Tab page, is pinned, or joins a group, it stops being an anchor and ZeuTab creates or selects a replacement.
 6. Closing the active tab transfers focus to the anchor as directly as the platform allows.
 7. Closing a background tab must not steal focus.
 8. Closing the active anchor recreates or selects a replacement anchor and transfers focus to it.
@@ -41,7 +41,7 @@ Runtime in-memory state may be used for low-latency decisions when it is known t
 
 ## Failure behavior
 
-Duplicate and orphan-anchor cleanup must preserve tabs when the currently committed page cannot be confirmed as a New Tab. Duplicate cleanup must also preserve a live confirmed survivor. If removal eligibility is uncertain, prefer leaving tabs open to closing user content.
+Duplicate and orphan-anchor cleanup must preserve tabs when the currently committed page cannot be confirmed as an eligible (unpinned, ungrouped) New Tab. Duplicate cleanup must also preserve a live confirmed survivor. If removal eligibility is uncertain, prefer leaving tabs open to closing user content.
 
 Transient browser mutation failures must not be silently interpreted as success. If Chrome temporarily rejects a tab edit (for example while the user is dragging a tab), ZeuTab must either retry within a bounded policy or schedule bounded reconciliation so the window can converge later.
 
