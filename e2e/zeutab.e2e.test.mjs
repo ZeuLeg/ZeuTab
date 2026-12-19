@@ -32,7 +32,12 @@ async function launchChrome() {
   });
 
   try {
-    const settingsUrl = await browser.evaluateWorker('chrome.runtime.getURL("ui/consent.html")');
+    // A worker CDP target can appear before the extension API is injected.
+    // Wait for the actual extension context, not merely its target registration.
+    const settingsUrl = await waitFor(
+      () => browser.evaluateWorker('typeof chrome !== "undefined" && chrome.runtime?.id ? chrome.runtime.getURL("ui/consent.html") : false'),
+      "Extension runtime API was not ready for consent settings"
+    );
     const settings = await waitFor(async () =>
       (await getTargets(browser.port)).find((target) => target.type === "page" && target.url === settingsUrl),
       "Fresh install did not open consent settings"
