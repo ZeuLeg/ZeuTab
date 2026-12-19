@@ -18,6 +18,6 @@ if (result.error || result.status !== 0) {
   await rm(dist, { recursive: true, force: true });
   throw result.error ?? new Error("TypeScript build failed");
 }
-for (const entry of ["manifest.json", "icons", "_locales"]) {
+for (const entry of ["manifest.json", "icons", "_locales", "ui"]) {
   await cp(path.join(root, entry), path.join(dist, entry), { recursive: true });
 }

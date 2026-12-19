@@ -4,5 +4,35 @@
   },
   "appDescription": {
     "message": "Her pencerenin sağında her zaman bir yeni sekme bulundurur."
+  },
+  "consentHeading": {
+    "message": "ZeuTab’ı etkinleştirmeden önce"
+  },
+  "consentDescription": {
+    "message": "ZeuTab her normal pencerenin sağında bir gerçek Yeni Sekme tutar. Yeni Sekmeleri oluşturur, taşır ve fazladan sabitlenmemiş, gruplandırılmamış Yeni Sekmeleri kapatır. Aktif sekmeyi kapattığınızda odağı değiştirir."
+  },
+  "consentData": {
+    "message": "ZeuTab, gerçek Yeni Sekmeleri tanımak için açık sekme URL’lerini cihazda kontrol eder. Kurtarma için geçici sayısal sekme ve pencere kimliklerini kullanır. Tarama geçmişini saklamaz veya sekme verilerini dışarı göndermez."
+  },
+  "consentControl": {
+    "message": "Etkinleştirene kadar yönetim kapalı kalır. Onayınızı istediğiniz zaman buradan geri çekebilirsiniz. ZeuTab’ı devre dışı bıraktığınızda mevcut sekmeler olduğu gibi kalır."
+  },
+  "consentPrivacy": {
+    "message": "Gizlilik politikasını okuyun"
+  },
+  "consentEnable": {
+    "message": "ZeuTab’ı etkinleştir"
+  },
+  "consentDisable": {
+    "message": "Devre dışı bırak ve onayı geri çek"
+  },
+  "consentEnabled": {
+    "message": "Durum: Etkin"
+  },
+  "consentDisabled": {
+    "message": "Durum: Devre dışı"
+  },
+  "consentError": {
+    "message": "Ayar okunamadı veya güncellenemedi. Bu sayfayı yeniden açıp tekrar deneyin."
   }
 }

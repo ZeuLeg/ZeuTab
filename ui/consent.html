@@ -1,0 +1,29 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>ZeuTab</title>
+  <link rel="stylesheet" href="consent.css">
+</head>
+<body>
+  <main>
+    <header>
+      <img src="../icons/icon48.png" alt="" width="48" height="48">
+      <h1>ZeuTab</h1>
+    </header>
+    <h2 data-message="consentHeading"></h2>
+    <p data-message="consentDescription"></p>
+    <p data-message="consentData"></p>
+    <p data-message="consentControl"></p>
+    <p><a href="https://zeutab.zeuleg.dev/privacy/" target="_blank" rel="noopener noreferrer" data-message="consentPrivacy"></a></p>
+    <div class="status" role="status" id="status"></div>
+    <div class="actions">
+      <button id="enable" type="button" data-message="consentEnable" disabled></button>
+      <button id="disable" class="secondary" type="button" data-message="consentDisable" disabled></button>
+    </div>
+    <p id="error" role="alert" hidden data-message="consentError"></p>
+  </main>
+  <script type="module" src="../src/consent-page.js"></script>
+</body>
+</html>

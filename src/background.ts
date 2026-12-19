@@ -1,49 +1,76 @@
 import { createChromeAdapter } from "./chrome-adapter.js";
 import { createWindowControllerRuntime } from "./window-controller-runtime.js";
 import { createWindowControllerSessionStore } from "./window-controller-session.js";
+import { CONSENT_KEY, ONBOARDING_KEY, createConsentGate, hasConsent } from "./consent.js";
 
-const adapter = createChromeAdapter();
-const sessionStore = createWindowControllerSessionStore();
-const runtime = createWindowControllerRuntime({ adapter, sessionStore });
+const gate = createConsentGate({
+  load: async () => (await chrome.storage.local.get(CONSENT_KEY))[CONSENT_KEY],
+  start(isActive) {
+    const adapter = createChromeAdapter({ isActive });
+    const sessionStore = createWindowControllerSessionStore({ isActive });
+    const runtime = createWindowControllerRuntime({ adapter, sessionStore });
+    void runtime.bootstrapAllWindows();
+    return {
+      runtime,
+      stop() {
+        runtime.dispose();
+        return sessionStore.drain();
+      },
+    };
+  },
+  clearSession: () => chrome.storage.session.clear(),
+  onError: () => console.warn("ZeuTab consent state operation failed"),
+});
 
-// Manifest V3 wake correctness requires listener registration during the
-// worker script's initial synchronous evaluation. WindowControllerRuntime is
-// the single production event-routing and coordination path.
+// MV3 listeners must be registered synchronously on every worker start.
+// Event payloads are not inspected or forwarded until consent is established.
 chrome.tabs.onRemoved.addListener((tabId, removeInfo) => {
-  void runtime.handleRemoved(tabId, removeInfo);
+  gate.route((runtime) => void runtime.handleRemoved(tabId, removeInfo));
 });
 chrome.tabs.onUpdated.addListener((tabId, changeInfo, tab) => {
-  runtime.handleUpdated(tabId, changeInfo, tab);
+  gate.route((runtime) => runtime.handleUpdated(tabId, changeInfo, tab));
 });
 chrome.tabs.onCreated.addListener((tab) => {
-  runtime.handleCreated(tab);
+  gate.route((runtime) => runtime.handleCreated(tab));
 });
 chrome.tabs.onMoved.addListener((tabId, moveInfo) => {
-  runtime.handleMoved(tabId, moveInfo);
+  gate.route((runtime) => runtime.handleMoved(tabId, moveInfo));
 });
 chrome.tabs.onDetached.addListener((tabId, detachInfo) => {
-  runtime.handleDetached(tabId, detachInfo);
+  gate.route((runtime) => runtime.handleDetached(tabId, detachInfo));
 });
 chrome.tabs.onAttached.addListener((tabId, attachInfo) => {
-  runtime.handleAttached(tabId, attachInfo);
+  gate.route((runtime) => runtime.handleAttached(tabId, attachInfo));
 });
 chrome.tabs.onActivated.addListener((activeInfo) => {
-  runtime.handleActivated(activeInfo);
+  gate.route((runtime) => runtime.handleActivated(activeInfo));
 });
 chrome.windows.onCreated.addListener((window) => {
-  runtime.handleWindowCreated(window);
+  gate.route((runtime) => runtime.handleWindowCreated(window));
 });
 chrome.windows.onRemoved.addListener((windowId) => {
-  runtime.handleWindowRemoved(windowId);
+  gate.route((runtime) => runtime.handleWindowRemoved(windowId));
 });
 
+chrome.storage.onChanged.addListener((changes, area) => {
+  if (area === "local" && Object.hasOwn(changes, CONSENT_KEY)) {
+    gate.change(changes[CONSENT_KEY]?.newValue);
+  }
+});
 chrome.runtime.onStartup.addListener(() => {
-  void runtime.bootstrapAllWindows();
+  gate.route((runtime) => void runtime.bootstrapAllWindows());
 });
-chrome.runtime.onInstalled.addListener(() => {
-  void runtime.bootstrapAllWindows();
+chrome.runtime.onInstalled.addListener(({ reason }) => {
+  if (reason !== "install" && reason !== "update") return;
+  void chrome.storage.local.get([CONSENT_KEY, ONBOARDING_KEY]).then(async (stored) => {
+    if (!hasConsent(stored[CONSENT_KEY]) && stored[ONBOARDING_KEY] !== true) {
+      await chrome.runtime.openOptionsPage();
+      await chrome.storage.local.set({ [ONBOARDING_KEY]: true });
+    }
+  }).catch(() => console.warn("ZeuTab could not open consent settings"));
+});
+chrome.action.onClicked.addListener(() => {
+  void chrome.runtime.openOptionsPage().catch(() => console.warn("ZeuTab could not open consent settings"));
 });
 
-// Rebuild controller state whenever MV3 starts the worker for any reason.
-// The runtime coalesces concurrent bootstrap requests within one worker life.
-void runtime.bootstrapAllWindows();
+void gate.initialize();

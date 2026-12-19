@@ -26,6 +26,7 @@ export interface WindowBootstrap {
 type PopulatedWindow = chrome.windows.Window & { id: number; type: NonNullable<chrome.windows.Window["type"]>; tabs: chrome.tabs.Tab[] };
 interface AdapterOptions {
   chromeApi?: Pick<typeof chrome, "tabs" | "windows">;
+  isActive?: () => boolean;
   retryPolicy?: RetryOptions;
   sleep?: NonNullable<RetryOptions["sleep"]>;
 }
@@ -191,6 +192,7 @@ function validateReturnedTab(result: MutationResult<chrome.tabs.Tab | chrome.tab
 export function createChromeAdapter(options: AdapterOptions = {}) {
   const {
     chromeApi = globalThis.chrome,
+    isActive = () => true,
     retryPolicy = DEFAULT_TAB_MUTATION_RETRY_POLICY,
     sleep,
   } = options;
@@ -199,9 +201,16 @@ export function createChromeAdapter(options: AdapterOptions = {}) {
     throw new TypeError("Chrome adapter requires chrome.tabs and chrome.windows");
   }
 
+  async function withConsent<T>(operation: () => Promise<T>): Promise<T> {
+    if (!isActive()) throw new SemanticMutationError(MutationOutcomeKind.FATAL);
+    const result = await operation();
+    if (!isActive()) throw new SemanticMutationError(MutationOutcomeKind.FATAL);
+    return result;
+  }
+
   async function inspectWindow(windowId: number) {
     try {
-      const liveWindow = await chromeApi.windows.get(windowId);
+      const liveWindow = await withConsent(() => chromeApi.windows.get(windowId));
       if (!liveWindow || liveWindow.id !== windowId) {
         return fatal("invalid-live-window");
       }
@@ -216,7 +225,7 @@ export function createChromeAdapter(options: AdapterOptions = {}) {
 
   async function inspectTab(tabId: number) {
     try {
-      const tab = await chromeApi.tabs.get(tabId);
+      const tab = await withConsent(() => chromeApi.tabs.get(tabId));
       if (!tab || tab.id !== tabId || !isInteger(tab.windowId)) {
         return fatal("invalid-live-tab");
       }
@@ -310,7 +319,7 @@ export function createChromeAdapter(options: AdapterOptions = {}) {
     { includeCommitEvidence = false } = {}
   ): Promise<AdapterResult<{ snapshot: ReconcileWindowSnapshot; committedAnchorIds?: Set<number> }>> {
     try {
-      const liveWindow = await chromeApi.windows.get(windowId, { populate: true });
+      const liveWindow = await withConsent(() => chromeApi.windows.get(windowId, { populate: true }));
       const snapshot = normalizeWindowSnapshot(liveWindow, windowId);
       return outcome(MutationOutcomeKind.SUCCESS, {
         snapshot,
@@ -342,10 +351,10 @@ export function createChromeAdapter(options: AdapterOptions = {}) {
 
   async function readNormalWindowSnapshots() {
     try {
-      const liveWindows = await chromeApi.windows.getAll({
+      const liveWindows = await withConsent(() => chromeApi.windows.getAll({
         populate: true,
         windowTypes: [NORMAL_WINDOW_TYPE],
-      });
+      }));
       const windowSnapshots = liveWindows.map((liveWindow) => {
         if (!isInteger(liveWindow?.id)) {
           throw new TypeError("Chrome window snapshot has no integer id");
@@ -363,7 +372,7 @@ export function createChromeAdapter(options: AdapterOptions = {}) {
 
   async function readWindowBootstrap(windowId: number) {
     try {
-      const liveWindow = await chromeApi.windows.get(windowId, { populate: true });
+      const liveWindow = await withConsent(() => chromeApi.windows.get(windowId, { populate: true }));
       return outcome(
         MutationOutcomeKind.SUCCESS,
         normalizeWindowBootstrap(liveWindow, windowId)
@@ -376,10 +385,10 @@ export function createChromeAdapter(options: AdapterOptions = {}) {
 
   async function readNormalWindowBootstraps() {
     try {
-      const liveWindows = await chromeApi.windows.getAll({
+      const liveWindows = await withConsent(() => chromeApi.windows.getAll({
         populate: true,
         windowTypes: [NORMAL_WINDOW_TYPE],
-      });
+      }));
       const windowBootstraps = liveWindows.map((liveWindow) => {
         if (!isInteger(liveWindow?.id)) {
           throw new TypeError("Chrome window bootstrap has no integer id");
@@ -406,12 +415,12 @@ export function createChromeAdapter(options: AdapterOptions = {}) {
           throw new SemanticMutationError(MutationOutcomeKind.FATAL);
         }
 
-        return chromeApi.tabs.create({
+        return withConsent(() => chromeApi.tabs.create({
           windowId,
           index: snapshotResult.snapshot.tabs.length,
           url: CHROME_NEWTAB_URL,
           active,
-        });
+        }));
       },
       { windowId }
     );
@@ -421,7 +430,7 @@ export function createChromeAdapter(options: AdapterOptions = {}) {
 
   async function activateTab(windowId: number, tabId: number) {
     const result = await runMutation(
-      () => chromeApi.tabs.update(tabId, { active: true }),
+      () => withConsent(() => chromeApi.tabs.update(tabId, { active: true })),
       { windowId, tabIds: [tabId] }
     );
     return validateReturnedTab(result, { windowId, tabId });
@@ -431,7 +440,7 @@ export function createChromeAdapter(options: AdapterOptions = {}) {
     const result = await runMutation(
       async () => {
         await requireDestructiveTargets(windowId, [tabId], { requireAnchor: true });
-        return chromeApi.tabs.move(tabId, { index: -1 });
+        return withConsent(() => chromeApi.tabs.move(tabId, { index: -1 }));
       },
       { windowId, tabIds: [tabId] }
     );
@@ -472,7 +481,7 @@ export function createChromeAdapter(options: AdapterOptions = {}) {
         ) {
           throw new SemanticMutationError(MutationOutcomeKind.TAB_GONE);
         }
-        return chromeApi.tabs.remove(ids);
+        return withConsent(() => chromeApi.tabs.remove(ids));
       },
       { windowId, tabIds: ids }
     );
@@ -524,7 +533,7 @@ export function createChromeAdapter(options: AdapterOptions = {}) {
           }
           if (finalRead.committedAnchorIds.has(anchorId)) {
             // The last tab's removal lets Chrome close the otherwise empty window.
-            await chromeApi.tabs.remove(anchorId);
+            await withConsent(() => chromeApi.tabs.remove(anchorId));
             return { removed: true };
           }
           if (check < ORPHAN_COMMIT_MAX_CHECKS) {

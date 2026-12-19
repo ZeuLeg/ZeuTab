@@ -94,6 +94,7 @@ const expectedFiles = [
   ...sourceFiles.map((file) => file.replace(/\.ts$/u, ".js")),
   ...await listFiles(repoRoot, "icons"),
   ...await listFiles(repoRoot, "_locales"),
+  ...await listFiles(repoRoot, "ui"),
 ];
 assert.deepEqual(
   [...archiveFiles].sort(), [...expectedFiles].sort(),
@@ -107,7 +108,8 @@ for (const entry of archiveEntries) {
     entry === "manifest.json" ||
       entry.startsWith("src/") ||
       entry.startsWith("icons/") ||
-      entry.startsWith("_locales/"),
+      entry.startsWith("_locales/") ||
+      entry.startsWith("ui/"),
     `unexpected release entry: ${entry}`
   );
   assert.ok(!forbiddenPrefixes.some((prefix) => entry.startsWith(prefix)), `forbidden release entry: ${entry}`);
@@ -137,6 +139,10 @@ try {
   assert.equal(typeof manifest.default_locale, "string");
 
   await assertFile(extractRoot, manifest.background.service_worker);
+  assert.equal(manifest.options_ui?.page, "ui/consent.html");
+  await assertFile(extractRoot, manifest.options_ui.page);
+  await assertFile(extractRoot, "ui/consent.css");
+  await collectRuntimeImports(extractRoot, "src/consent-page.js");
   for (const iconPath of Object.values(manifest.icons ?? {})) await assertFile(extractRoot, iconPath);
   await assertFile(extractRoot, `_locales/${manifest.default_locale}/messages.json`);
 

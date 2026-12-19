@@ -4,5 +4,35 @@
   },
   "appDescription": {
     "message": "Keeps a new tab always anchored at the right of every window."
+  },
+  "consentHeading": {
+    "message": "Before enabling ZeuTab"
+  },
+  "consentDescription": {
+    "message": "ZeuTab keeps one native New Tab at the right of each regular window. It creates, moves and closes duplicate unpinned, ungrouped New Tabs, and changes focus when you close the active tab."
+  },
+  "consentData": {
+    "message": "To identify native New Tabs, ZeuTab checks open tab URLs locally. It uses temporary numeric tab and window identifiers for recovery. It does not store browsing history or send tab data anywhere."
+  },
+  "consentControl": {
+    "message": "Management remains off until you enable it. You can withdraw consent here at any time. Existing tabs are left as they are when you disable ZeuTab."
+  },
+  "consentPrivacy": {
+    "message": "Read the privacy policy"
+  },
+  "consentEnable": {
+    "message": "Enable ZeuTab"
+  },
+  "consentDisable": {
+    "message": "Disable and withdraw consent"
+  },
+  "consentEnabled": {
+    "message": "Status: Enabled"
+  },
+  "consentDisabled": {
+    "message": "Status: Disabled"
+  },
+  "consentError": {
+    "message": "Could not read or update the setting. Please reopen this page and try again."
   }
 }

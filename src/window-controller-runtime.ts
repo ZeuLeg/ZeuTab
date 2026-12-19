@@ -69,6 +69,7 @@ export function createWindowControllerRuntime({
   const removedWindowIds = new Set<number>();
   let bootstrapPromise: Promise<void> | null = null;
   let bootstrapCompleted = false;
+  let disposed = false;
 
   function createRecord(windowId: number) {
     const controller = createWindowController({
@@ -87,7 +88,7 @@ export function createWindowControllerRuntime({
   }
 
   function getOrCreateRecord(windowId: number) {
-    if (!isInteger(windowId) || removedWindowIds.has(windowId)) return null;
+    if (disposed || !isInteger(windowId) || removedWindowIds.has(windowId)) return null;
     return records.get(windowId) ?? createRecord(windowId);
   }
 
@@ -178,7 +179,7 @@ export function createWindowControllerRuntime({
   }
 
   function bootstrapAllWindows() {
-    if (bootstrapCompleted) return Promise.resolve();
+    if (disposed || bootstrapCompleted) return Promise.resolve();
     if (bootstrapPromise) return bootstrapPromise;
 
     const observedRevisions = new Map(
@@ -408,7 +409,15 @@ export function createWindowControllerRuntime({
     );
   }
 
+  function dispose() {
+    disposed = true;
+    for (const [windowId, record] of records) discardRecord(windowId, record);
+    pendingMovedTabSources.clear();
+    removedWindowIds.clear();
+  }
+
   return Object.freeze({
+    dispose,
     bootstrapAllWindows,
     handleActivated,
     handleRemoved,

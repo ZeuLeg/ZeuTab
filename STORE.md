@@ -9,17 +9,17 @@ ZeuTab, normal ve gizli olmayan Chrome pencerelerinde en sağda bir sabitlenmemi
 | İzin | Gerekçe |
 | --- | --- |
 | `tabs` | Var olan sekmelerde `url` ve `pendingUrl` alanlarından Chrome'un gerçek Yeni Sekme sayfasını belirlemek; sekme/pencere kimliği, konum, aktiflik, pin ve grup durumuyla güvenli biçimde yönetmek. |
-| `storage` | Yalnızca `chrome.storage.session`: pencere başına son bilinen aktif sekmenin sayısal kimliğini, MV3 service worker yeniden başladığında kurtarma ipucu olarak tutmak. |
+| `storage` | `chrome.storage.local`: onay sürümü ve başlangıç ekranının gösterilme durumu. `chrome.storage.session`: pencere başına son bilinen aktif sekmenin sayısal kimliğini, MV3 service worker yeniden başladığında kurtarma ipucu olarak tutmak. |
 
 `tabs` izni daha geniş tab metadata erişimi sağlar, fakat ZeuTab başlık ve favicon URL'sini kullanmaz. Tek bir geçici aktif sekmeye izin veren `activeTab`, otomatik çok pencereli çalışma için yeterli değildir. Host permissions, `history`, `cookies`, `scripting`, `tabGroups` ve içerik betikleri yoktur. Eklenti gizli modda etkinleştirilemez.
 
 ## Gizlilik ve veri işleme
 
-- [Gizlilik politikası (EN/TR)](https://zeutab.zeuleg.dev/privacy/) — 19 Aralık 2026'da mevcut sayfanın HTTPS üzerinden açıldığı doğrulandı. Site kaynak kodu [ZeuLeg/zeutab-site](https://github.com/ZeuLeg/zeutab-site) deposunda. Hazırlanan politika değişikliği yayımlandıktan sonra tekrar kontrol et.
+- [Gizlilik politikası (EN/TR)](https://zeutab.zeuleg.dev/privacy/) — 19 Aralık 2026'da mevcut sayfanın HTTPS üzerinden açıldığı doğrulandı. Site kaynak kodu [ZeuLeg/zeutab-site](https://github.com/ZeuLeg/zeutab-site) deposunda. Gizlilik politikasının PR #6 ile güncellenmiş sürümü 19 Aralık 2026’da GitHub Pages dağıtımı ve canlı HTTPS üzerinden doğrulandı. Onay akışı için politika metnini ayrıca güncelle.
 - Açık sekme URL'leri yalnızca cihaz üzerinde New Tab tespiti için geçici olarak incelenir. Ziyaret geçmişi, sayfa içeriği ve kişisel iletişimler toplanmaz veya saklanmaz. Sayısal oturum ipuçları Chrome belleğindedir; uzantı kapatıldığında, yeniden yüklendiğinde, güncellendiğinde veya Chrome yeniden başlatıldığında temizlenir.
 - Harici sunucuya veri aktarımı, analytics, reklam, hesap, uzak kod veya runtime npm dependency yoktur. Yerel hata tanılaması için sabit işlem mesajları ve sınırlı sayısal kimlik bilgileri bulunabilir; hata nesnelerinin ham içeriği loglanmaz (bu değişiklik sonraki sürümle gelir).
 - Web sitesinin barındırma günlükleri ve kullanıcının kendi isteğiyle gönderdiği destek e-postası, eklentinin veri işleme davranışından ayrıdır.
-- Güncel Chrome [Disclosure Requirements](https://developer.chrome.com/docs/webstore/program-policies/disclosure-requirements) ve [User Data FAQ, soru 10](https://developer.chrome.com/docs/webstore/program-policies/user-data-faq) veriyi işleyen ürünlere yönelik açık bilgilendirme ve kullanıcı onayı şartlarını açıklıyor. ZeuTab şu anda kurulumdan sonra otomatik başlıyor; eklenti içinde ayrı bir onay akışı yok. Sadece mağaza açıklamasından uyumluluk sonucu çıkarma. **Public yayın öncesi**, bu yerel işlem için gereken bilgilendirme/onay yaklaşımını kesinleştir; gerekli ise açık onay olmadan URL erişimini ve otomatik yönetimi başlatmayan bir arayüz uygula ve test et.
+- Güncel Chrome [Disclosure Requirements](https://developer.chrome.com/docs/webstore/program-policies/disclosure-requirements) ve [User Data FAQ, soru 10](https://developer.chrome.com/docs/webstore/program-policies/user-data-faq) veriyi işleyen ürünlere yönelik açık bilgilendirme ve kullanıcı onayı şartlarını açıklıyor. ZeuTab’ın yeni sürümü, kurulum veya önceki sürümden geçişte kullanıcıya cihaz üzerindeki işlemleri açıklar ve onay verilene kadar sekme yönetimini başlatmaz. Ayarlardan onay geri çekilebilir; worker değişikliği alınca yeni işlemler engellenir ve oturum ipuçlarının silinmesi istenir. Chrome’a önceden gönderilmiş işlemler tamamlanabilir. Temel işlev için gerekli `tabs` izni zorunlu kalır. **Public yayın öncesi** gerçek ürün akışını Chrome 115 ve güncel Chrome’da doğrula; gizlilik politikasını güncelle. Google’ın mağaza incelemesinin sonucunu garanti kabul etme.
 - Veri toplama kutucuklarını canlı Dashboard'daki tanım ve gerçek veri akışıyla karşılaştır. Eklentinin cihaz dışına kullanıcı verisi göndermediği doğru; bunun yerel URL işlemesinin beyan edilmemesi anlamına geldiğini varsayma. Google'ın [16 Aralık 2026 duyurusu](https://developer.chrome.com/blog/cws-updates-dec-2026) Ocak 2027'de açık "veri toplamıyorum" seçeneği, diğer veri kategorisi ve geçerli politika URL'si zorunluluğu öngörüyor. Geçiş tarihlerini Dashboard'da kontrol et.
 
 ### Privacy practices — taslak İngilizce metinler
@@ -28,7 +28,7 @@ ZeuTab, normal ve gizli olmayan Chrome pencerelerinde en sağda bir sabitlenmemi
 
 **tabs:** Required to inspect tab URLs and pending URLs locally to identify native New Tabs, distinguish user-organized tabs, and keep the anchor positioned and focused correctly across regular windows. No tab URLs or browsing activity are sent off-device or retained as browsing history.
 
-**storage:** Required for a temporary numeric window-to-active-tab recovery hint in Chrome's in-memory session storage, so the extension can recover after Manifest V3 service-worker suspension. It does not store visited URLs or page content.
+**storage:** Required for a temporary numeric window-to-active-tab recovery hint in Chrome's in-memory session storage, so the extension can recover after Manifest V3 service-worker suspension. It also stores the consent version and onboarding flag locally. It does not store visited URLs or page content.
 
 **Remote code:** No. All executable extension code is packaged locally.
 
@@ -61,4 +61,4 @@ Bu metinler henüz Dashboard'a kaydedilmedi. Gerçek sürümle karşılaştırı
 
 ## Paket içeriği
 
-`npm run package`, derlenmiş 11 JavaScript modülünü, manifesti, dört PNG ikonu ve iki yerelleştirme dosyasını deterministik bir ZIP olarak üretir (18 dosya). TypeScript kaynakları, testler, node_modules ve geliştirme araçları pakete dahil edilmez. CI en düşük ve güncel Chrome sürümlerinde çıkarılmış ZIP'i doğrular.
+`npm run package`, derlenmiş JavaScript modüllerini, manifesti, dört PNG ikonu, iki yerelleştirme dosyasını ve onay ekranı varlıklarını deterministik bir ZIP olarak üretir. TypeScript kaynakları, testler, node_modules ve geliştirme araçları pakete dahil edilmez. CI en düşük ve güncel Chrome sürümlerinde çıkarılmış ZIP'i doğrular.
