@@ -2,13 +2,13 @@
 
 ## Status
 
-`WindowController` is the production per-window coordination owner as of Issue #23. The executable reference is the pure transition in `src/window-controller-contract.js`:
+`WindowController` is the production per-window coordination owner as of Issue #23. The executable reference is the pure transition in `src/window-controller-contract.ts`:
 
 ```text
 state + normalized event -> new state + Chrome-free effect intents
 ```
 
-`src/window-controller.js` owns one window's runtime state, `src/window-controller-effects.js` executes effects, and `src/window-controller-runtime.js` owns registry/routing/bootstrap lifecycle only.
+`src/window-controller.ts` owns one window's runtime state, `src/window-controller-effects.ts` executes effects, and `src/window-controller-runtime.ts` owns registry/routing/bootstrap lifecycle only.
 
 State authority remains:
 
@@ -22,7 +22,7 @@ ADRs 0005–0008 define the detailed ownership, effect, adversarial, cutover, an
 
 ## Production boundaries
 
-The controller consumes the canonical `MutationOutcomeKind` from `src/tab-mutation-policy.js` (`success`, `transient-exhausted`, `tab-gone`, `window-gone`, `fatal`). There is no parallel controller outcome vocabulary.
+The controller consumes the canonical `MutationOutcomeKind` from `src/tab-mutation-policy.ts` (`success`, `transient-exhausted`, `tab-gone`, `window-gone`, `fatal`). There is no parallel controller outcome vocabulary.
 
 The Chrome adapter exposes:
 
@@ -217,4 +217,4 @@ This production contract is covered by:
 - adapter bootstrap validation tests,
 - session serialization tests,
 - real-Chrome warm and cold-wake characterization,
-- product E2E through `src/background.js` using browser-level target closes.
+- product E2E through the compiled `dist/src/background.js` using browser-level target closes.

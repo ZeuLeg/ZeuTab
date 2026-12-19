@@ -23,11 +23,12 @@ ZeuTab deliberately removes duplicate native New Tabs. It does not replace the N
 ZeuTab targets desktop Google Chrome (Manifest V3). Other Chromium browsers have not been qualified.
 
 1. [Download the source ZIP](https://github.com/ZeuLeg/ZeuTab/archive/refs/heads/main.zip) and extract it, or clone this repository.
-2. Open `chrome://extensions`.
-3. Enable **Developer mode**, choose **Load unpacked**, and select the extracted folder containing `manifest.json`.
-4. Open a normal Chrome window and try navigating from the rightmost New Tab or closing an active tab.
+2. With Node.js 24 and npm installed, run `npm ci` then `npm run build` from the source directory.
+3. Open `chrome://extensions`.
+4. Enable **Developer mode**, choose **Load unpacked**, and select the generated `dist/` folder (not the source directory).
+5. Open a normal Chrome window and try navigating from the rightmost New Tab or closing an active tab.
 
-No Node.js, build step, or account is required to run the unpacked extension. To disable or remove it, use Chrome's extensions page. Unpacked installations must be updated manually.
+Node.js is needed only to build from TypeScript source. The compiled extension runs directly in Chrome without Node.js, npm, or an account. To disable or remove it, use Chrome's extensions page. Unpacked installations must be updated manually.
 
 ## Privacy and permissions
 
@@ -50,6 +51,7 @@ cd ZeuTab
 npm ci
 npm run check:icons
 npm run lint
+npm run typecheck
 npm test
 ```
 
@@ -61,7 +63,9 @@ npm run test:product-e2e
 npm run test:release-artifact
 ```
 
-Set `CHROME_PATH` if Chrome is not available as `google-chrome`. Run the release-artifact test from a committed Git tree: it builds and checks the exact packaged files from `HEAD`, then runs product E2E against the extracted package. `npm run package` creates `zeutab.zip`.
+Set `CHROME_PATH` if Chrome is not available as `google-chrome`. The release-artifact test rebuilds from the current checkout, verifies the exact compiled runtime and source assets, then runs product E2E against the extracted package. CI runs this from the checked-out commit. `npm run package` creates `zeutab.zip`; `npm run build` creates the unpacked extension in `dist/`. Neither generated output is committed.
+
+The production source is strict TypeScript, compiled by `tsc` to native JavaScript modules without a bundler or runtime npm dependencies. Existing unit tests run against the compiled modules.
 
 The runtime uses a per-window controller, pure state transitions and reconciliation policy, and a Chrome API adapter. It treats browser state as authoritative and uses session storage only for recovery hints.
 

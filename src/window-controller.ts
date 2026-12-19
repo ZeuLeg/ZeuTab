@@ -1,16 +1,23 @@
+import { isInteger } from "./constants.js";
 import {
   ControllerPhase,
   createWindowControllerState,
   reduceWindowController,
+  type ControllerState,
+  type ControllerEvent,
+  type FocusOperation,
+  type ReconcileEffect,
 } from "./window-controller-contract.js";
 import {
   createWindowControllerEffectRunner,
   DEFAULT_RECONCILIATION_SCHEDULE_DELAY_MS,
+  type EffectAdapter,
+  type Schedule,
 } from "./window-controller-effects.js";
 
 export { DEFAULT_RECONCILIATION_SCHEDULE_DELAY_MS };
 
-function cloneControllerState(state) {
+function cloneControllerState(state: ControllerState) {
   return {
     ...state,
     pendingColdRemoval: state.pendingColdRemoval
@@ -39,16 +46,16 @@ export function createWindowController({
   adapter,
   schedule,
   scheduleDelayMs = DEFAULT_RECONCILIATION_SCHEDULE_DELAY_MS,
-}) {
-  if (!Number.isInteger(windowId)) {
+}: { windowId: number; adapter: EffectAdapter; schedule?: Schedule; scheduleDelayMs?: number }) {
+  if (!isInteger(windowId)) {
     throw new TypeError("WindowController requires an integer windowId");
   }
 
   let state = createWindowControllerState();
 
-  function ownsFocusOperation(effect) {
+  function ownsFocusOperation(effect: FocusOperation) {
     const operation = state.focusOperation;
-    const maxActivationRevision = Number.isInteger(
+    const maxActivationRevision = isInteger(
       operation?.maxActivationRevision
     )
       ? operation.maxActivationRevision
@@ -57,11 +64,12 @@ export function createWindowController({
       state.phase !== ControllerPhase.CLOSED &&
       operation?.operationId === effect.operationId &&
       operation?.kind === effect.kind &&
+      maxActivationRevision !== undefined &&
       state.activationRevision <= maxActivationRevision
     );
   }
 
-  function ownsReconciliationOperation(effect) {
+  function ownsReconciliationOperation(effect: ReconcileEffect) {
     const operation = state.reconciliation.operation;
     return (
       state.phase !== ControllerPhase.CLOSED &&
@@ -71,9 +79,9 @@ export function createWindowController({
     );
   }
 
-  let effectRunner;
+  let effectRunner: ReturnType<typeof createWindowControllerEffectRunner>;
 
-  function dispatchInternal(event) {
+  function dispatchInternal(event: ControllerEvent) {
     const result = reduceWindowController(state, event);
     state = result.state;
 
@@ -104,7 +112,7 @@ export function createWindowController({
 
   return Object.freeze({
     windowId,
-    dispatch(event) {
+    dispatch(event: ControllerEvent) {
       return dispatchInternal(event);
     },
     getState() {

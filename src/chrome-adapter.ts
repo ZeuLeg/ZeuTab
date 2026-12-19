@@ -1,10 +1,14 @@
 import { isAnchorTab, isCommittedAnchorTab } from "./anchor.js";
-import { CHROME_NEWTAB_URL, NORMAL_WINDOW_TYPE } from "./constants.js";
-import { planReconciliation } from "./reconcile-plan.js";
+import { CHROME_NEWTAB_URL, NORMAL_WINDOW_TYPE, isInteger } from "./constants.js";
+import { planReconciliation, type ReconcileTabSnapshot, type ReconcileWindowSnapshot } from "./reconcile-plan.js";
 import {
   DEFAULT_TAB_MUTATION_RETRY_POLICY,
   MutationOutcomeKind,
   runTabMutationWithRetry,
+  type MutationKind,
+  type FailureKind,
+  type MutationResult,
+  type RetryOptions,
 } from "./tab-mutation-policy.js";
 
 const MISSING_TAB_ERROR_FRAGMENT = "No tab with id:";
@@ -12,44 +16,63 @@ const MISSING_WINDOW_ERROR_FRAGMENT = "No window with id:";
 const ORPHAN_COMMIT_MAX_CHECKS = 10;
 const ORPHAN_COMMIT_CHECK_DELAY_MS = 100;
 
+export type AdapterResult<T extends object = Record<never, never>> =
+  | ({ kind: "success" } & T)
+  | { kind: FailureKind; attempts?: number; reason?: string };
+export interface WindowBootstrap {
+  activeTabId: number;
+  snapshot: ReconcileWindowSnapshot;
+}
+type PopulatedWindow = chrome.windows.Window & { id: number; type: NonNullable<chrome.windows.Window["type"]>; tabs: chrome.tabs.Tab[] };
+interface AdapterOptions {
+  chromeApi?: Pick<typeof chrome, "tabs" | "windows">;
+  retryPolicy?: RetryOptions;
+  sleep?: NonNullable<RetryOptions["sleep"]>;
+}
+interface MutationContext { windowId: number; tabIds?: number[] }
+
 class SemanticMutationError extends Error {
-  constructor(kind) {
+  declare kind: FailureKind;
+  constructor(kind: FailureKind) {
     super(kind);
     this.kind = kind;
   }
 }
 
-function errorMessage(error) {
+function errorMessage(error: unknown) {
   if (typeof error === "string") return error;
-  if (typeof error?.message === "string") return error.message;
+  const message = (error as { message?: unknown } | null | undefined)?.message;
+  if (typeof message === "string") return message;
   return String(error ?? "");
 }
 
-function isMissingTabError(error) {
+function isMissingTabError(error: unknown) {
   return errorMessage(error).includes(MISSING_TAB_ERROR_FRAGMENT);
 }
 
-function isMissingWindowError(error) {
+function isMissingWindowError(error: unknown) {
   return errorMessage(error).includes(MISSING_WINDOW_ERROR_FRAGMENT);
 }
 
-function outcome(kind, details = {}) {
+function outcome<K extends MutationKind>(kind: K): { kind: K };
+function outcome<K extends MutationKind, T extends object>(kind: K, details: T): T & { kind: K };
+function outcome(kind: MutationKind, details = {}) {
   return { ...details, kind };
 }
 
-function fatal(reason, details = {}) {
+function fatal(reason: string, details: { attempts?: number } = {}) {
   return outcome(MutationOutcomeKind.FATAL, { ...details, reason });
 }
 
-function compareNormalizedTabs(left, right) {
+function compareNormalizedTabs(left: ReconcileTabSnapshot, right: ReconcileTabSnapshot) {
   return left.index - right.index || left.id - right.id;
 }
 
-function assertLiveWindowShape(liveWindow, expectedWindowId) {
+function assertLiveWindowShape(liveWindow: chrome.windows.Window, expectedWindowId?: number): asserts liveWindow is PopulatedWindow {
   if (!liveWindow || typeof liveWindow !== "object") {
     throw new TypeError("Chrome window snapshot is missing");
   }
-  if (!Number.isInteger(liveWindow.id)) {
+  if (!isInteger(liveWindow.id)) {
     throw new TypeError("Chrome window snapshot has no integer id");
   }
   if (
@@ -66,7 +89,7 @@ function assertLiveWindowShape(liveWindow, expectedWindowId) {
   }
 }
 
-export function normalizeWindowSnapshot(liveWindow, expectedWindowId) {
+export function normalizeWindowSnapshot(liveWindow: chrome.windows.Window, expectedWindowId?: number): ReconcileWindowSnapshot {
   assertLiveWindowShape(liveWindow, expectedWindowId);
 
   const seenIds = new Set();
@@ -75,10 +98,10 @@ export function normalizeWindowSnapshot(liveWindow, expectedWindowId) {
     if (!tab || typeof tab !== "object") {
       throw new TypeError("Chrome tab snapshot is missing");
     }
-    if (!Number.isInteger(tab.id)) {
+    if (!isInteger(tab.id)) {
       throw new TypeError("Chrome tab snapshot has no integer id");
     }
-    if (!Number.isInteger(tab.index) || tab.index < 0) {
+    if (!isInteger(tab.index) || tab.index < 0) {
       throw new TypeError("Chrome tab snapshot has an invalid index");
     }
     if (tab.windowId !== liveWindow.id) {
@@ -113,16 +136,16 @@ export function normalizeWindowSnapshot(liveWindow, expectedWindowId) {
   };
 }
 
-export function normalizeWindowBootstrap(liveWindow, expectedWindowId) {
+export function normalizeWindowBootstrap(liveWindow: chrome.windows.Window, expectedWindowId?: number): WindowBootstrap {
   const snapshot = normalizeWindowSnapshot(liveWindow, expectedWindowId);
-  const activeTabs = liveWindow.tabs.filter((tab) => tab.active === true);
-  if (activeTabs.length !== 1 || !Number.isInteger(activeTabs[0]?.id)) {
+  const activeTabs = liveWindow.tabs!.filter((tab) => tab.active === true);
+  if (activeTabs.length !== 1 || !isInteger(activeTabs[0]?.id)) {
     throw new TypeError("Chrome window bootstrap has no unique active tab");
   }
   return { activeTabId: activeTabs[0].id, snapshot };
 }
 
-function stripMutationValue(result, details = {}) {
+function stripMutationValue(result: MutationResult<unknown>, details: { tabId?: number } = {}): AdapterResult<{ attempts: number; tabId?: number }> {
   if (result.kind === MutationOutcomeKind.SUCCESS) {
     return outcome(MutationOutcomeKind.SUCCESS, {
       attempts: result.attempts,
@@ -132,15 +155,15 @@ function stripMutationValue(result, details = {}) {
   return result;
 }
 
-function validateReturnedTab(result, { windowId, tabId, includeTabId = false }) {
+function validateReturnedTab(result: MutationResult<chrome.tabs.Tab | chrome.tabs.Tab[] | undefined>, { windowId, tabId, includeTabId = false }: { windowId: number; tabId?: number; includeTabId?: boolean }): AdapterResult<{ attempts: number; tabId?: number }> {
   if (result.kind !== MutationOutcomeKind.SUCCESS) return result;
 
-  const returnedTab = result.value;
+  const returnedTab = result.value as chrome.tabs.Tab | undefined;
   if (
     !returnedTab ||
     typeof returnedTab !== "object" ||
-    !Number.isInteger(returnedTab.id) ||
-    !Number.isInteger(returnedTab.windowId)
+    !isInteger(returnedTab.id) ||
+    !isInteger(returnedTab.windowId)
   ) {
     return fatal("invalid-mutation-result", { attempts: result.attempts });
   }
@@ -165,7 +188,7 @@ function validateReturnedTab(result, { windowId, tabId, includeTabId = false }) 
   );
 }
 
-export function createChromeAdapter(options = {}) {
+export function createChromeAdapter(options: AdapterOptions = {}) {
   const {
     chromeApi = globalThis.chrome,
     retryPolicy = DEFAULT_TAB_MUTATION_RETRY_POLICY,
@@ -176,7 +199,7 @@ export function createChromeAdapter(options = {}) {
     throw new TypeError("Chrome adapter requires chrome.tabs and chrome.windows");
   }
 
-  async function inspectWindow(windowId) {
+  async function inspectWindow(windowId: number) {
     try {
       const liveWindow = await chromeApi.windows.get(windowId);
       if (!liveWindow || liveWindow.id !== windowId) {
@@ -191,10 +214,10 @@ export function createChromeAdapter(options = {}) {
     }
   }
 
-  async function inspectTab(tabId) {
+  async function inspectTab(tabId: number) {
     try {
       const tab = await chromeApi.tabs.get(tabId);
-      if (!tab || tab.id !== tabId || !Number.isInteger(tab.windowId)) {
+      if (!tab || tab.id !== tabId || !isInteger(tab.windowId)) {
         return fatal("invalid-live-tab");
       }
       return { kind: MutationOutcomeKind.SUCCESS, tab };
@@ -204,7 +227,7 @@ export function createChromeAdapter(options = {}) {
     }
   }
 
-  async function validateDestructiveTargets(windowId, tabIds) {
+  async function validateDestructiveTargets(windowId: number, tabIds: number[]) {
     const windowResult = await inspectWindow(windowId);
     if (windowResult.kind !== MutationOutcomeKind.SUCCESS) return windowResult;
     if (windowResult.window.type !== NORMAL_WINDOW_TYPE) {
@@ -229,7 +252,7 @@ export function createChromeAdapter(options = {}) {
     return outcome(MutationOutcomeKind.SUCCESS);
   }
 
-  async function classifyMutationFailure(error, { windowId, tabIds = [] }) {
+  async function classifyMutationFailure(error: unknown, { windowId, tabIds = [] }: MutationContext) {
     if (error instanceof SemanticMutationError) return error.kind;
     if (isMissingWindowError(error)) return MutationOutcomeKind.WINDOW_GONE;
 
@@ -259,7 +282,7 @@ export function createChromeAdapter(options = {}) {
     return MutationOutcomeKind.FATAL;
   }
 
-  function runMutation(operation, context) {
+  function runMutation<T>(operation: () => Promise<T>, context: MutationContext) {
     return runTabMutationWithRetry(operation, {
       ...retryPolicy,
       ...(sleep ? { sleep } : {}),
@@ -268,17 +291,19 @@ export function createChromeAdapter(options = {}) {
     });
   }
 
-  async function requireDestructiveTargets(windowId, tabIds) {
+  async function requireDestructiveTargets(windowId: number, tabIds: number[]) {
     const validation = await validateDestructiveTargets(windowId, tabIds);
     if (validation.kind !== MutationOutcomeKind.SUCCESS) {
       throw new SemanticMutationError(validation.kind);
     }
   }
 
+  function readWindowSnapshot(windowId: number, options: { includeCommitEvidence: true }): Promise<AdapterResult<{ snapshot: ReconcileWindowSnapshot; committedAnchorIds: Set<number> }>>;
+  function readWindowSnapshot(windowId: number, options?: { includeCommitEvidence?: boolean }): Promise<AdapterResult<{ snapshot: ReconcileWindowSnapshot; committedAnchorIds?: Set<number> }>>;
   async function readWindowSnapshot(
-    windowId,
+    windowId: number,
     { includeCommitEvidence = false } = {}
-  ) {
+  ): Promise<AdapterResult<{ snapshot: ReconcileWindowSnapshot; committedAnchorIds?: Set<number> }>> {
     try {
       const liveWindow = await chromeApi.windows.get(windowId, { populate: true });
       const snapshot = normalizeWindowSnapshot(liveWindow, windowId);
@@ -287,7 +312,7 @@ export function createChromeAdapter(options = {}) {
         ...(includeCommitEvidence
           ? {
               committedAnchorIds: new Set(
-                liveWindow.tabs.filter(isCommittedAnchorTab).map((tab) => tab.id)
+                liveWindow.tabs!.filter(isCommittedAnchorTab).map((tab) => tab.id!)
               ),
             }
           : {}),
@@ -301,7 +326,7 @@ export function createChromeAdapter(options = {}) {
   // Read the moved tab after onAttached. A New Tab being moved must not
   // trigger cleanup of an intentionally empty source window, even when its
   // controller has not finished discovering the anchor identity.
-  async function readTabAnchorStatus(tabId) {
+  async function readTabAnchorStatus(tabId: number) {
     const result = await inspectTab(tabId);
     if (result.kind !== MutationOutcomeKind.SUCCESS) return result;
     return outcome(MutationOutcomeKind.SUCCESS, {
@@ -317,7 +342,7 @@ export function createChromeAdapter(options = {}) {
         windowTypes: [NORMAL_WINDOW_TYPE],
       });
       const windowSnapshots = liveWindows.map((liveWindow) => {
-        if (!Number.isInteger(liveWindow?.id)) {
+        if (!isInteger(liveWindow?.id)) {
           throw new TypeError("Chrome window snapshot has no integer id");
         }
         return {
@@ -331,7 +356,7 @@ export function createChromeAdapter(options = {}) {
     }
   }
 
-  async function readWindowBootstrap(windowId) {
+  async function readWindowBootstrap(windowId: number) {
     try {
       const liveWindow = await chromeApi.windows.get(windowId, { populate: true });
       return outcome(
@@ -351,7 +376,7 @@ export function createChromeAdapter(options = {}) {
         windowTypes: [NORMAL_WINDOW_TYPE],
       });
       const windowBootstraps = liveWindows.map((liveWindow) => {
-        if (!Number.isInteger(liveWindow?.id)) {
+        if (!isInteger(liveWindow?.id)) {
           throw new TypeError("Chrome window bootstrap has no integer id");
         }
         return {
@@ -365,7 +390,7 @@ export function createChromeAdapter(options = {}) {
     }
   }
 
-  async function createRightmostAnchor(windowId, { active = false } = {}) {
+  async function createRightmostAnchor(windowId: number, { active = false } = {}) {
     const result = await runMutation(
       async () => {
         const snapshotResult = await readWindowSnapshot(windowId);
@@ -389,7 +414,7 @@ export function createChromeAdapter(options = {}) {
     return validateReturnedTab(result, { windowId, includeTabId: true });
   }
 
-  async function activateTab(windowId, tabId) {
+  async function activateTab(windowId: number, tabId: number) {
     const result = await runMutation(
       () => chromeApi.tabs.update(tabId, { active: true }),
       { windowId, tabIds: [tabId] }
@@ -397,7 +422,7 @@ export function createChromeAdapter(options = {}) {
     return validateReturnedTab(result, { windowId, tabId });
   }
 
-  async function moveTabRight(windowId, tabId) {
+  async function moveTabRight(windowId: number, tabId: number) {
     const result = await runMutation(
       async () => {
         await requireDestructiveTargets(windowId, [tabId]);
@@ -408,11 +433,11 @@ export function createChromeAdapter(options = {}) {
     return validateReturnedTab(result, { windowId, tabId });
   }
 
-  async function removeTabs(windowId, tabIds) {
+  async function removeTabs(windowId: number, tabIds: number | number[]) {
     const ids = Array.isArray(tabIds) ? [...tabIds] : [tabIds];
     if (
       ids.length === 0 ||
-      ids.some((tabId) => !Number.isInteger(tabId)) ||
+      ids.some((tabId) => !isInteger(tabId)) ||
       new Set(ids).size !== ids.length
     ) {
       return fatal("invalid-tab-ids", { attempts: 0 });
@@ -434,6 +459,7 @@ export function createChromeAdapter(options = {}) {
         const plan = planReconciliation(observation.snapshot);
         const duplicates = new Set(plan.duplicateTabIds ?? []);
         if (
+          !isInteger(plan.survivorTabId) ||
           !observation.committedAnchorIds.has(plan.survivorTabId) ||
           ids.some(
             (id) => !duplicates.has(id) || !observation.committedAnchorIds.has(id)
@@ -454,7 +480,7 @@ export function createChromeAdapter(options = {}) {
    * incoming tab cannot be closed together with the original window.
    * The eligibility check is repeated inside the mutation retry boundary.
    */
-  async function removeOrphanedAnchor(windowId) {
+  async function removeOrphanedAnchor(windowId: number) {
     const result = await runMutation(
       async () => {
         const observation = await readWindowSnapshot(windowId);
@@ -475,7 +501,7 @@ export function createChromeAdapter(options = {}) {
         // A newly created background anchor may still be navigating while the
         // final content tab detaches. Wait briefly for committed-page evidence,
         // rechecking the complete orphan invariant on every observation.
-        const pause = sleep ?? ((ms) => new Promise((resolve) => setTimeout(resolve, ms)));
+        const pause = sleep ?? ((ms: number) => new Promise<void>((resolve) => setTimeout(resolve, ms)));
         for (let check = 1; check <= ORPHAN_COMMIT_MAX_CHECKS; check += 1) {
           const finalRead = await readWindowSnapshot(windowId, {
             includeCommitEvidence: true,
@@ -524,3 +550,5 @@ export function createChromeAdapter(options = {}) {
     removeOrphanedAnchor,
   });
 }
+
+export type ChromeAdapter = ReturnType<typeof createChromeAdapter>;

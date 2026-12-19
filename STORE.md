@@ -40,7 +40,7 @@ Bu dosya, ZeuTab'ı Chrome Web Store'a yayınlamadan önce bilmen gerekenleri ö
 
 ## `npm run package` Ne Üretir?
 
-`npm run package`, Git'teki `manifest.json`, `src/`, `icons/` ve `_locales/` yollarını arşivler. Güncel üretim kaynak ağacı:
+`npm run package`, TypeScript kaynaklarını temiz bir `dist/` klasörüne derler; yalnızca derlenmiş JavaScript modüllerini, manifesti, ikonları ve yerelleştirme dosyalarını arşivler. CI paketi checkout edilen commit üzerinden doğrular. ZIP içeriği:
 
 ```text
 zeutab.zip

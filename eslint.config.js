@@ -1,14 +1,26 @@
 const js = require("@eslint/js");
 const globals = require("globals");
+const tsParser = require("@typescript-eslint/parser");
+const tsPlugin = require("@typescript-eslint/eslint-plugin");
 const prettier = require("eslint-config-prettier");
 
 module.exports = [
-  { ignores: ["eslint.config.js"] },
+  { ignores: ["eslint.config.js", "dist/**", "coverage/**"] },
   js.configs.recommended,
   prettier,
   {
-    files: ["src/**/*.js"],
+    files: ["src/**/*.ts", "tests/types/**/*.ts"],
+    plugins: { "@typescript-eslint": tsPlugin },
+    rules: {
+      "no-undef": "off",
+      "no-redeclare": "off",
+      "@typescript-eslint/no-redeclare": "error",
+      "no-unused-vars": "off",
+      "@typescript-eslint/no-unused-vars": ["error", { argsIgnorePattern: "^_" }],
+      "@typescript-eslint/no-explicit-any": "error",
+    },
     languageOptions: {
+      parser: tsParser,
       ecmaVersion: 2022,
       sourceType: "module",
       globals: {

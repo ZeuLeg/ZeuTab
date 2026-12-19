@@ -1,4 +1,5 @@
-import { MutationOutcomeKind } from "./tab-mutation-policy.js";
+import { isInteger } from "./constants.js";
+import { MutationOutcomeKind, type MutationKind } from "./tab-mutation-policy.js";
 
 export const ControllerPhase = Object.freeze({
   UNSEEDED: "unseeded",
@@ -29,8 +30,55 @@ export const ControllerEffectKind = Object.freeze({
   SCHEDULE_RECONCILIATION: "ScheduleReconciliation",
 });
 
+type Phase = typeof ControllerPhase[keyof typeof ControllerPhase];
+export type ControllerKind = typeof ControllerEventKind[keyof typeof ControllerEventKind];
+export type StructuralEvent =
+  | { kind: "TabCreated" | "TabMoved" }
+  | { kind: "TabUpdated"; tabId: number; anchorStatus: "anchor" | "not-anchor" }
+  | { kind: "TabDetached" | "TabAttached"; tabId: number };
+export type FocusCompleted = { kind: "FocusCompleted"; operationId: number; outcome: MutationKind };
+export type ReconcileCompleted = { kind: "ReconcileCompleted"; operationId: number; outcome: MutationKind; anchorTabId?: number | null };
+export type ControllerEvent =
+  | StructuralEvent
+  | { kind: "BootstrapSeeded"; observedRevision: number; activeTabId: number | null; anchorTabId: number | null }
+  | { kind: "ColdRemovalHint"; tabId: number; matches: boolean }
+  | { kind: "TabActivated"; tabId: number }
+  | { kind: "TabRemoved"; tabId: number; isWindowClosing: boolean }
+  | { kind: "ReconciliationRequested"; reason?: string }
+  | FocusCompleted | ReconcileCompleted
+  | { kind: "WindowRemoved" };
+type FocusBase = { causeRemovedTabId: number; activationRevision: number; fallbackUsed: boolean };
+export type FocusIntent = FocusBase & (
+  | { kind: "FocusKnownAnchor"; tabId: number; maxActivationRevision?: never }
+  | { kind: "RecoverFocusedAnchor"; maxActivationRevision: number; tabId?: never }
+);
+export type FocusOperation = FocusIntent & { operationId: number };
+export type ReconcileEffect = { kind: "RunReconciliation"; operationId: number; startedRevision: number };
+export type ScheduleEffect = { kind: "ScheduleReconciliation"; originatingOperationId: number; reason: MutationKind };
+export type ControllerEffect = FocusOperation | ReconcileEffect | ScheduleEffect;
+interface ColdRemoval {
+  tabId: number;
+  removedWasAnchor: boolean;
+  activationRevisionAtRemoval: number;
+  activationsAfterRemoval: number;
+  hintMatched: boolean;
+}
+export interface ControllerState {
+  phase: Phase;
+  eventRevision: number;
+  activationRevision: number;
+  activeTabId: number | null;
+  anchorTabId: number | null;
+  pendingColdRemoval: ColdRemoval | null;
+  nextOperationId: number;
+  focusOperation: FocusOperation | null;
+  pendingFocusIntent: FocusIntent | null;
+  reconciliation: { requested: boolean; operation: { operationId: number; startedRevision: number } | null };
+}
+type Transition = { state: ControllerState; effects: ControllerEffect[] };
+
 const OUTCOMES = new Set(Object.values(MutationOutcomeKind));
-const STRUCTURAL_EVENTS = new Set([
+const STRUCTURAL_EVENTS = new Set<ControllerKind>([
   ControllerEventKind.TAB_CREATED,
   ControllerEventKind.TAB_UPDATED,
   ControllerEventKind.TAB_MOVED,
@@ -38,7 +86,7 @@ const STRUCTURAL_EVENTS = new Set([
   ControllerEventKind.TAB_ATTACHED,
 ]);
 
-export function createWindowControllerState() {
+export function createWindowControllerState(): ControllerState {
   return {
     phase: ControllerPhase.UNSEEDED,
     eventRevision: 0,
@@ -56,7 +104,7 @@ export function createWindowControllerState() {
   };
 }
 
-function cloneState(state) {
+function cloneState(state: ControllerState) {
   return {
     ...state,
     pendingColdRemoval: state.pendingColdRemoval
@@ -75,23 +123,23 @@ function cloneState(state) {
   };
 }
 
-function takeOperationId(state) {
+function takeOperationId(state: ControllerState) {
   const operationId = state.nextOperationId;
   state.nextOperationId += 1;
   return operationId;
 }
 
-function requestReconciliation(state) {
+function requestReconciliation(state: ControllerState) {
   state.reconciliation.requested = true;
 }
 
 function focusIntentForRemoval(
-  state,
-  tabId,
-  removedWasAnchor,
+  state: ControllerState,
+  tabId: number,
+  removedWasAnchor: boolean,
   activationsAlreadyObserved = 0
-) {
-  if (removedWasAnchor || !Number.isInteger(state.anchorTabId)) {
+): FocusIntent {
+  if (removedWasAnchor || !isInteger(state.anchorTabId)) {
     return {
       kind: ControllerEffectKind.RECOVER_FOCUSED_ANCHOR,
       causeRemovedTabId: tabId,
@@ -111,13 +159,13 @@ function focusIntentForRemoval(
   };
 }
 
-function startFocusIntent(state, effects, intent) {
+function startFocusIntent(state: ControllerState, effects: ControllerEffect[], intent: FocusIntent) {
   const operationId = takeOperationId(state);
   state.focusOperation = { operationId, ...intent };
   effects.push({ operationId, ...intent });
 }
 
-function queueOrStartFocus(state, effects, intent) {
+function queueOrStartFocus(state: ControllerState, effects: ControllerEffect[], intent: FocusIntent) {
   if (state.focusOperation) {
     state.pendingFocusIntent = intent;
     return;
@@ -126,7 +174,7 @@ function queueOrStartFocus(state, effects, intent) {
   startFocusIntent(state, effects, intent);
 }
 
-function maybeStartFocus(state, effects) {
+function maybeStartFocus(state: ControllerState, effects: ControllerEffect[]) {
   const pending = state.pendingFocusIntent;
   if (!pending || state.focusOperation || state.reconciliation.operation) return;
 
@@ -135,13 +183,13 @@ function maybeStartFocus(state, effects) {
   startFocusIntent(state, effects, pending);
 }
 
-function supersedeReconciliationForFocus(state) {
+function supersedeReconciliationForFocus(state: ControllerState) {
   if (!state.reconciliation.operation) return;
   state.reconciliation.operation = null;
   state.reconciliation.requested = true;
 }
 
-function maybeStartColdRemovalRecovery(state, effects) {
+function maybeStartColdRemovalRecovery(state: ControllerState, effects: ControllerEffect[]) {
   const pending = state.pendingColdRemoval;
   if (
     state.phase !== ControllerPhase.READY ||
@@ -166,7 +214,7 @@ function maybeStartColdRemovalRecovery(state, effects) {
   );
 }
 
-function maybeStartReconciliation(state, effects) {
+function maybeStartReconciliation(state: ControllerState, effects: ControllerEffect[]) {
   if (
     state.phase !== ControllerPhase.READY ||
     state.focusOperation ||
@@ -190,7 +238,7 @@ function maybeStartReconciliation(state, effects) {
   });
 }
 
-function closeController(state) {
+function closeController(state: ControllerState) {
   state.phase = ControllerPhase.CLOSED;
   state.activeTabId = null;
   state.anchorTabId = null;
@@ -201,11 +249,11 @@ function closeController(state) {
   state.reconciliation.operation = null;
 }
 
-function noteExternalEvent(state) {
+function noteExternalEvent(state: ControllerState) {
   state.eventRevision += 1;
 }
 
-function handleStructuralEvent(state, event) {
+function handleStructuralEvent(state: ControllerState, event: StructuralEvent) {
   noteExternalEvent(state);
 
   if (
@@ -224,13 +272,13 @@ function handleStructuralEvent(state, event) {
   requestReconciliation(state);
 }
 
-function assertOutcome(outcome) {
+function assertOutcome(outcome: MutationKind) {
   if (!OUTCOMES.has(outcome)) {
     throw new Error(`Unknown mutation outcome: ${outcome}`);
   }
 }
 
-function handleFocusCompleted(state, event, effects) {
+function handleFocusCompleted(state: ControllerState, event: FocusCompleted, effects: ControllerEffect[]) {
   const operation = state.focusOperation;
   if (!operation || operation.operationId !== event.operationId) return;
   assertOutcome(event.outcome);
@@ -253,7 +301,7 @@ function handleFocusCompleted(state, event, effects) {
 
   if (
     event.outcome === MutationOutcomeKind.TAB_GONE &&
-    Number.isInteger(operation.tabId) &&
+    isInteger(operation.tabId) &&
     state.anchorTabId === operation.tabId
   ) {
     state.anchorTabId = null;
@@ -283,7 +331,7 @@ function handleFocusCompleted(state, event, effects) {
   maybeStartReconciliation(state, effects);
 }
 
-function handleReconcileCompleted(state, event, effects) {
+function handleReconcileCompleted(state: ControllerState, event: ReconcileCompleted, effects: ControllerEffect[]) {
   const operation = state.reconciliation.operation;
   if (!operation || operation.operationId !== event.operationId) return;
   assertOutcome(event.outcome);
@@ -308,7 +356,7 @@ function handleReconcileCompleted(state, event, effects) {
     event.outcome === MutationOutcomeKind.SUCCESS &&
     Object.prototype.hasOwnProperty.call(event, "anchorTabId")
   ) {
-    state.anchorTabId = Number.isInteger(event.anchorTabId)
+    state.anchorTabId = isInteger(event.anchorTabId)
       ? event.anchorTabId
       : null;
   }
@@ -328,9 +376,9 @@ function handleReconcileCompleted(state, event, effects) {
   maybeStartReconciliation(state, effects);
 }
 
-export function reduceWindowController(previousState, event) {
+export function reduceWindowController(previousState: ControllerState, event: ControllerEvent): Transition {
   const state = cloneState(previousState);
-  const effects = [];
+  const effects: ControllerEffect[] = [];
 
   if (state.phase === ControllerPhase.CLOSED) {
     return { state, effects };
@@ -341,10 +389,10 @@ export function reduceWindowController(previousState, event) {
       const seedIsFresh = event.observedRevision === state.eventRevision;
       state.phase = ControllerPhase.READY;
       if (seedIsFresh) {
-        state.activeTabId = Number.isInteger(event.activeTabId)
+        state.activeTabId = isInteger(event.activeTabId)
           ? event.activeTabId
           : null;
-        state.anchorTabId = Number.isInteger(event.anchorTabId)
+        state.anchorTabId = isInteger(event.anchorTabId)
           ? event.anchorTabId
           : null;
       }
@@ -386,7 +434,7 @@ export function reduceWindowController(previousState, event) {
 
       const removedWasActive = state.activeTabId === event.tabId;
       const removedWasAnchor = state.anchorTabId === event.tabId;
-      const activeWasUnknown = !Number.isInteger(state.activeTabId);
+      const activeWasUnknown = !isInteger(state.activeTabId);
       const seedOnlyIdentityMayPostdateRemoval =
         state.phase === ControllerPhase.READY &&
         state.activationRevision === 0 &&
@@ -450,12 +498,12 @@ export function reduceWindowController(previousState, event) {
       break;
 
     default:
-      throw new Error(`Unknown controller event: ${event.kind}`);
+      throw new Error(`Unknown controller event: ${(event as { kind: unknown }).kind}`);
   }
 
   return { state, effects };
 }
 
-export function isStructuralControllerEvent(kind) {
+export function isStructuralControllerEvent(kind: ControllerKind) {
   return STRUCTURAL_EVENTS.has(kind);
 }

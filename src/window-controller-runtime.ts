@@ -1,14 +1,37 @@
 import { isAnchorTab } from "./anchor.js";
-import { NORMAL_WINDOW_TYPE } from "./constants.js";
+import { NORMAL_WINDOW_TYPE, isInteger } from "./constants.js";
+import type { ChromeAdapter, WindowBootstrap } from "./chrome-adapter.js";
+import type { SessionStore } from "./window-controller-session.js";
+import type { Schedule } from "./window-controller-effects.js";
 import { MutationOutcomeKind } from "./tab-mutation-policy.js";
 import { createWindowController } from "./window-controller.js";
 import {
   ControllerEventKind,
   ControllerPhase,
+  type ControllerEvent,
 } from "./window-controller-contract.js";
 
-function ignorePromise(promise, logger, message) {
-  void promise.catch((error) => logger.warn(message, error?.message ?? error));
+type Logger = Pick<Console, "warn">;
+interface RuntimeOptions {
+  adapter: ChromeAdapter;
+  sessionStore: SessionStore;
+  logger?: Logger;
+  schedule?: Schedule;
+}
+interface WindowRecord {
+  controller: ReturnType<typeof createWindowController>;
+  verified: boolean;
+  validationToken: object | null;
+  validationPromise: Promise<boolean> | null;
+}
+interface PendingMove { windowId: number; sourceRecord: WindowRecord }
+
+function errorDetails(error: unknown): unknown {
+  return (error as { message?: unknown } | null | undefined)?.message ?? error;
+}
+
+function ignorePromise(promise: Promise<unknown>, logger: Logger, message: string) {
+  void promise.catch((error: unknown) => logger.warn(message, errorDetails(error)));
 }
 
 export function createWindowControllerRuntime({
@@ -16,11 +39,11 @@ export function createWindowControllerRuntime({
   sessionStore,
   logger = console,
   schedule,
-}) {
+}: RuntimeOptions) {
   if (!adapter || typeof adapter !== "object") {
     throw new TypeError("WindowController runtime requires an adapter");
   }
-  for (const method of ["readNormalWindowBootstraps", "readWindowBootstrap"]) {
+  for (const method of ["readNormalWindowBootstraps", "readWindowBootstrap"] as const) {
     if (typeof adapter[method] !== "function") {
       throw new TypeError(`WindowController runtime adapter is missing ${method}()`);
     }
@@ -30,30 +53,30 @@ export function createWindowControllerRuntime({
     "seedActiveTabHint",
     "writeActiveTabHint",
     "clearWindow",
-  ]) {
+  ] as const) {
     if (typeof sessionStore?.[method] !== "function") {
       throw new TypeError(`WindowController runtime session store is missing ${method}()`);
     }
   }
 
-  const records = new Map();
+  const records = new Map<number, WindowRecord>();
   // A detach can be delivered while Chrome still forbids tab edits during
   // dragging. Complete source-window cleanup only after its matching attach.
-  const pendingMovedTabSources = new Map();
+  const pendingMovedTabSources = new Map<number, PendingMove>();
   // Chrome documents window ids as unique for the browser session. Once an
   // onRemoved id is observed, later queued work for that id is stale within
   // this worker lifetime and must not recreate controller/session state.
-  const removedWindowIds = new Set();
-  let bootstrapPromise = null;
+  const removedWindowIds = new Set<number>();
+  let bootstrapPromise: Promise<void> | null = null;
   let bootstrapCompleted = false;
 
-  function createRecord(windowId) {
+  function createRecord(windowId: number) {
     const controller = createWindowController({
       windowId,
       adapter,
       ...(schedule ? { schedule } : {}),
     });
-    const record = {
+    const record: WindowRecord = {
       controller,
       verified: false,
       validationToken: null,
@@ -63,12 +86,12 @@ export function createWindowControllerRuntime({
     return record;
   }
 
-  function getOrCreateRecord(windowId) {
-    if (!Number.isInteger(windowId) || removedWindowIds.has(windowId)) return null;
+  function getOrCreateRecord(windowId: number) {
+    if (!isInteger(windowId) || removedWindowIds.has(windowId)) return null;
     return records.get(windowId) ?? createRecord(windowId);
   }
 
-  function discardRecord(windowId, record) {
+  function discardRecord(windowId: number, record: WindowRecord) {
     if (records.get(windowId) !== record) return;
     record.controller.dispatch({ kind: ControllerEventKind.WINDOW_REMOVED });
     records.delete(windowId);
@@ -76,11 +99,11 @@ export function createWindowControllerRuntime({
     record.validationPromise = null;
   }
 
-  function seedVerifiedRecord(windowId, record, bootstrap, observedRevision) {
+  function seedVerifiedRecord(windowId: number, record: WindowRecord, bootstrap: WindowBootstrap, observedRevision: number) {
     if (records.get(windowId) !== record || record.verified) return false;
     if (
       bootstrap?.snapshot?.windowType !== NORMAL_WINDOW_TYPE ||
-      !Number.isInteger(bootstrap?.activeTabId)
+      !isInteger(bootstrap?.activeTabId)
     ) {
       if (bootstrap?.snapshot?.windowType !== NORMAL_WINDOW_TYPE) {
         discardRecord(windowId, record);
@@ -104,7 +127,7 @@ export function createWindowControllerRuntime({
     return true;
   }
 
-  function ensureWindowValidated(windowId, record = getOrCreateRecord(windowId)) {
+  function ensureWindowValidated(windowId: number, record = getOrCreateRecord(windowId)) {
     if (!record || record.verified) return Promise.resolve(record?.verified ?? false);
     if (record.validationPromise) return record.validationPromise;
 
@@ -130,9 +153,9 @@ export function createWindowControllerRuntime({
         }
         return seedVerifiedRecord(windowId, record, result, observedRevision);
       })
-      .catch((error) => {
+      .catch((error: unknown) => {
         if (records.get(windowId) === record) {
-          logger.warn("ZeuTab window bootstrap failed:", error?.message ?? error);
+          logger.warn("ZeuTab window bootstrap failed:", errorDetails(error));
         }
         return false;
       })
@@ -146,7 +169,7 @@ export function createWindowControllerRuntime({
     return validationPromise;
   }
 
-  function route(windowId, event, { validate = true } = {}) {
+  function route(windowId: number, event: ControllerEvent, { validate = true } = {}) {
     const record = getOrCreateRecord(windowId);
     if (!record) return null;
     const result = record.controller.dispatch(event);
@@ -180,8 +203,8 @@ export function createWindowControllerRuntime({
         for (const bootstrap of result.windowBootstraps) {
           const { windowId } = bootstrap ?? {};
           if (
-            !Number.isInteger(windowId) ||
-            !Number.isInteger(bootstrap?.activeTabId) ||
+            !isInteger(windowId) ||
+            !isInteger(bootstrap?.activeTabId) ||
             bootstrap?.snapshot?.windowType !== NORMAL_WINDOW_TYPE
           ) {
             malformedEntry = true;
@@ -198,8 +221,8 @@ export function createWindowControllerRuntime({
         }
         bootstrapCompleted = true;
       })
-      .catch((error) => {
-        logger.warn("ZeuTab global bootstrap failed:", error?.message ?? error);
+      .catch((error: unknown) => {
+        logger.warn("ZeuTab global bootstrap failed:", errorDetails(error));
       })
       .finally(() => {
         bootstrapPromise = null;
@@ -208,8 +231,8 @@ export function createWindowControllerRuntime({
     return bootstrapPromise;
   }
 
-  function handleActivated(activeInfo) {
-    if (!Number.isInteger(activeInfo?.windowId) || !Number.isInteger(activeInfo?.tabId)) {
+  function handleActivated(activeInfo: chrome.tabs.OnActivatedInfo) {
+    if (!isInteger(activeInfo?.windowId) || !isInteger(activeInfo?.tabId)) {
       return;
     }
     const routed = route(activeInfo.windowId, {
@@ -224,8 +247,8 @@ export function createWindowControllerRuntime({
     );
   }
 
-  async function handleRemoved(tabId, removeInfo) {
-    if (!Number.isInteger(tabId) || !Number.isInteger(removeInfo?.windowId)) return;
+  async function handleRemoved(tabId: number, removeInfo: chrome.tabs.OnRemovedInfo) {
+    if (!isInteger(tabId) || !isInteger(removeInfo?.windowId)) return;
     const windowId = removeInfo.windowId;
     const record = records.get(windowId) ?? getOrCreateRecord(windowId);
     if (!record) return;
@@ -253,8 +276,8 @@ export function createWindowControllerRuntime({
     // remove-first history after live normal-window validation. This also covers
     // the wake race where post-removal bootstrap completes before onRemoved is
     // delivered: seed-only active identity has activationRevision === 0.
-    const hintPromise = sessionStore.readActiveTabHint(windowId).catch((error) => {
-      logger.warn("ZeuTab session recovery read failed:", error?.message ?? error);
+    const hintPromise = sessionStore.readActiveTabHint(windowId).catch((error: unknown) => {
+      logger.warn("ZeuTab session recovery read failed:", errorDetails(error));
       return null;
     });
     const validationPromise = ensureWindowValidated(windowId, record);
@@ -272,13 +295,13 @@ export function createWindowControllerRuntime({
     }
   }
 
-  function handleCreated(tab) {
-    if (!Number.isInteger(tab?.windowId)) return;
+  function handleCreated(tab: chrome.tabs.Tab) {
+    if (!isInteger(tab?.windowId)) return;
     route(tab.windowId, { kind: ControllerEventKind.TAB_CREATED });
   }
 
-  function handleUpdated(tabId, _changeInfo, tab) {
-    if (!Number.isInteger(tabId) || !Number.isInteger(tab?.windowId)) return;
+  function handleUpdated(tabId: number, _changeInfo: chrome.tabs.OnUpdatedInfo, tab: chrome.tabs.Tab) {
+    if (!isInteger(tabId) || !isInteger(tab?.windowId)) return;
     route(tab.windowId, {
       kind: ControllerEventKind.TAB_UPDATED,
       tabId,
@@ -286,13 +309,13 @@ export function createWindowControllerRuntime({
     });
   }
 
-  function handleMoved(_tabId, moveInfo) {
-    if (!Number.isInteger(moveInfo?.windowId)) return;
+  function handleMoved(_tabId: number, moveInfo: chrome.tabs.OnMovedInfo) {
+    if (!isInteger(moveInfo?.windowId)) return;
     route(moveInfo.windowId, { kind: ControllerEventKind.TAB_MOVED });
   }
 
-  function handleDetached(tabId, detachInfo) {
-    if (!Number.isInteger(tabId) || !Number.isInteger(detachInfo?.oldWindowId)) return;
+  function handleDetached(tabId: number, detachInfo: chrome.tabs.OnDetachedInfo) {
+    if (!isInteger(tabId) || !isInteger(detachInfo?.oldWindowId)) return;
     const windowId = detachInfo.oldWindowId;
     const record = records.get(windowId);
     const detachedWasKnownAnchor =
@@ -317,8 +340,8 @@ export function createWindowControllerRuntime({
     }
   }
 
-  function handleAttached(tabId, attachInfo) {
-    if (!Number.isInteger(tabId) || !Number.isInteger(attachInfo?.newWindowId)) return;
+  function handleAttached(tabId: number, attachInfo: chrome.tabs.OnAttachedInfo) {
+    if (!isInteger(tabId) || !isInteger(attachInfo?.newWindowId)) return;
     route(attachInfo.newWindowId, {
       kind: ControllerEventKind.TAB_ATTACHED,
       tabId,
@@ -364,14 +387,14 @@ export function createWindowControllerRuntime({
     );
   }
 
-  function handleWindowCreated(window) {
-    if (!Number.isInteger(window?.id) || window.type !== NORMAL_WINDOW_TYPE) return;
+  function handleWindowCreated(window: chrome.windows.Window) {
+    if (!isInteger(window?.id) || window.type !== NORMAL_WINDOW_TYPE) return;
     const record = getOrCreateRecord(window.id);
     void ensureWindowValidated(window.id, record);
   }
 
-  function handleWindowRemoved(windowId) {
-    if (!Number.isInteger(windowId)) return;
+  function handleWindowRemoved(windowId: number) {
+    if (!isInteger(windowId)) return;
     for (const [tabId, pending] of pendingMovedTabSources) {
       if (pending.windowId === windowId) pendingMovedTabSources.delete(tabId);
     }
@@ -396,10 +419,10 @@ export function createWindowControllerRuntime({
     handleAttached,
     handleWindowCreated,
     handleWindowRemoved,
-    hasController(windowId) {
+    hasController(windowId: number) {
       return records.get(windowId)?.verified === true;
     },
-    getControllerState(windowId) {
+    getControllerState(windowId: number) {
       const record = records.get(windowId);
       return record?.verified ? record.controller.getState() : undefined;
     },
