@@ -24,3 +24,9 @@ export function isAnchorTab(tab) {
 
   return isNewTabUrl(tab.url) || isNewTabUrl(tab.pendingUrl);
 }
+
+// A pending New Tab navigation helps reconciliation, but isn't enough evidence
+// to close a tab. Require the committed page to be a New Tab as well.
+export function isCommittedAnchorTab(tab) {
+  return isNewTabUrl(tab.url) && isAnchorTab(tab);
+}

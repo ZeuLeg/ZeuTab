@@ -42,6 +42,8 @@ Required coverage includes:
 - malformed/no/multiple-active live bootstrap failing closed,
 - direct `activateTab` hot-path behavior and returned identity validation,
 - target revalidation before destructive structural mutations,
+- committed New Tab eligibility, survivor preservation, and revalidation on each duplicate-removal retry,
+- bounded orphan-anchor confirmation, including a window receiving a new tab while confirmation is pending,
 - documented transient edit conflict and bounded exhaustion,
 - missing tab/window/fatal mappings,
 - delayed and non-atomic completion cases.

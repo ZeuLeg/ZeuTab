@@ -415,20 +415,105 @@ describe("Chrome adapter mutations", () => {
     expect(chromeApi.tabs.move).not.toHaveBeenCalled();
   });
 
-  test("validates every removal target against live Chrome before deleting", async () => {
-    const chromeApi = setupChrome();
-    chromeApi.tabs.get.mockImplementation(async (tabId) => ({
-      id: tabId,
-      windowId: 10,
-    }));
+  test("removes only duplicate committed anchors from a populated live window", async () => {
+    const chromeApi = setupChrome({
+      tabs: [
+        tab(1, 0, { url: "chrome://newtab/" }),
+        tab(2, 1, { url: "chrome://new-tab-page/" }),
+        tab(3, 2, { url: "chrome://newtab/" }),
+      ],
+    });
     const adapter = createChromeAdapter({ chromeApi });
 
     await expect(adapter.removeTabs(10, [1, 2])).resolves.toEqual({
       kind: MutationOutcomeKind.SUCCESS,
       attempts: 1,
     });
-    expect(chromeApi.tabs.get.mock.calls).toEqual([[1], [2]]);
+    expect(chromeApi.windows.get).toHaveBeenCalledWith(10, { populate: true });
     expect(chromeApi.tabs.remove).toHaveBeenCalledWith([1, 2]);
+  });
+
+  test.each([
+    ["ordinary content", { url: "https://example.com/" }],
+    ["a pending navigation away", { url: "chrome://newtab/", pendingUrl: "https://example.com/" }],
+    ["a content tab navigating to New Tab", { url: "https://example.com/", pendingUrl: "chrome://newtab/" }],
+    ["an uncommitted New Tab", { url: "", pendingUrl: "chrome://newtab/" }],
+  ])("preserves %s during duplicate cleanup", async (_name, target) => {
+    const chromeApi = setupChrome({
+      tabs: [tab(1, 0, target), tab(2, 1, { url: "chrome://newtab/" })],
+    });
+    const adapter = createChromeAdapter({ chromeApi });
+
+    await expect(adapter.removeTabs(10, [1])).resolves.toEqual({
+      kind: MutationOutcomeKind.TAB_GONE,
+      attempts: 1,
+    });
+    expect(chromeApi.tabs.remove).not.toHaveBeenCalled();
+  });
+
+  test("preserves a sole committed anchor during duplicate cleanup", async () => {
+    const chromeApi = setupChrome({ tabs: [tab(1, 0, { url: "chrome://newtab/" })] });
+    const adapter = createChromeAdapter({ chromeApi });
+
+    await expect(adapter.removeTabs(10, [1])).resolves.toEqual({
+      kind: MutationOutcomeKind.TAB_GONE,
+      attempts: 1,
+    });
+    expect(chromeApi.tabs.remove).not.toHaveBeenCalled();
+  });
+
+  test("preserves the committed anchor while the survivor is unconfirmed", async () => {
+    const chromeApi = setupChrome({
+      tabs: [
+        tab(1, 0, { url: "chrome://newtab/" }),
+        tab(2, 1, { url: "", pendingUrl: "chrome://newtab/" }),
+      ],
+    });
+    const adapter = createChromeAdapter({ chromeApi });
+
+    await expect(adapter.removeTabs(10, [1])).resolves.toEqual({
+      kind: MutationOutcomeKind.TAB_GONE,
+      attempts: 1,
+    });
+    expect(chromeApi.tabs.remove).not.toHaveBeenCalled();
+  });
+
+  test("defers a duplicate batch if any member is no longer eligible", async () => {
+    const chromeApi = setupChrome({
+      tabs: [
+        tab(1, 0, { url: "chrome://newtab/" }),
+        tab(2, 1),
+        tab(3, 2, { url: "chrome://newtab/" }),
+      ],
+    });
+    const adapter = createChromeAdapter({ chromeApi });
+
+    await expect(adapter.removeTabs(10, [1, 2])).resolves.toEqual({
+      kind: MutationOutcomeKind.TAB_GONE,
+      attempts: 1,
+    });
+    expect(chromeApi.tabs.remove).not.toHaveBeenCalled();
+  });
+
+  test("revalidates duplicate eligibility on every removal retry", async () => {
+    const chromeApi = setupChrome();
+    chromeApi.windows.get
+      .mockResolvedValueOnce(liveWindow([
+        tab(1, 0, { url: "chrome://newtab/" }),
+        tab(2, 1, { url: "chrome://newtab/" }),
+      ]))
+      .mockResolvedValueOnce(liveWindow([
+        tab(1, 0),
+        tab(2, 1, { url: "chrome://newtab/" }),
+      ]));
+    chromeApi.tabs.remove.mockRejectedValueOnce(transientError());
+    const adapter = createChromeAdapter({ chromeApi, sleep: async () => {} });
+
+    await expect(adapter.removeTabs(10, [1])).resolves.toEqual({
+      kind: MutationOutcomeKind.TAB_GONE,
+      attempts: 2,
+    });
+    expect(chromeApi.tabs.remove).toHaveBeenCalledTimes(1);
   });
 
   test("returns window-gone without deleting when the target window vanished", async () => {
@@ -482,6 +567,55 @@ describe("orphan anchor cleanup", () => {
       });
       expect(chromeApi.tabs.remove).not.toHaveBeenCalled();
     }
+  });
+
+  test("preserves a sole tab whose New Tab navigation is uncommitted", async () => {
+    const chromeApi = setupChrome({
+      tabs: [tab(3, 0, { pendingUrl: "chrome://newtab/" })],
+    });
+    const adapter = createChromeAdapter({ chromeApi, sleep: async () => {} });
+
+    await expect(adapter.removeOrphanedAnchor(10)).resolves.toEqual({
+      kind: MutationOutcomeKind.SUCCESS,
+      removed: false,
+    });
+    expect(chromeApi.tabs.remove).not.toHaveBeenCalled();
+  });
+
+  test("allows a pending orphan anchor to commit within the bounded observation period", async () => {
+    const loading = liveWindow([tab(3, 0, { url: "", pendingUrl: "chrome://newtab/" })]);
+    const committed = liveWindow([tab(3, 0, { url: "chrome://newtab/" })]);
+    const chromeApi = setupChrome({ window: loading });
+    chromeApi.windows.get
+      .mockResolvedValueOnce(loading)
+      .mockResolvedValueOnce(loading)
+      .mockResolvedValueOnce(loading)
+      .mockResolvedValueOnce(committed);
+    const adapter = createChromeAdapter({ chromeApi, sleep: async () => {} });
+
+    await expect(adapter.removeOrphanedAnchor(10)).resolves.toEqual({
+      kind: MutationOutcomeKind.SUCCESS,
+      removed: true,
+    });
+    expect(chromeApi.tabs.remove).toHaveBeenCalledWith(3);
+  });
+
+  test("preserves a window that gains a tab during the orphan observation period", async () => {
+    const loading = liveWindow([tab(3, 0, { url: "", pendingUrl: "chrome://newtab/" })]);
+    const occupied = liveWindow([tab(3, 0, { url: "chrome://newtab/" }), tab(4, 1)]);
+    const chromeApi = setupChrome({ window: loading });
+    chromeApi.windows.get
+      .mockResolvedValueOnce(loading)
+      .mockResolvedValueOnce(loading)
+      .mockResolvedValueOnce(loading)
+      .mockResolvedValueOnce(occupied);
+    const adapter = createChromeAdapter({ chromeApi, sleep: async () => {} });
+
+    await expect(adapter.removeOrphanedAnchor(10)).resolves.toEqual({
+      kind: MutationOutcomeKind.SUCCESS,
+      removed: false,
+    });
+    expect(chromeApi.tabs.remove).not.toHaveBeenCalled();
   });
 
   test("a newly attached tab detected on the final read prevents removal", async () => {
