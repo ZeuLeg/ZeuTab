@@ -16,7 +16,7 @@ If you prefer to start your next task from a fresh tab instead of returning to a
 - Close background tabs without changing focus.
 - Automatically reconcile tabs after window moves and browser restarts.
 
-ZeuTab deliberately removes duplicate native New Tabs. It does not replace the New Tab page, add a popup, or require configuration. It is designed for users who want this specific browsing workflow.
+ZeuTab deliberately removes duplicate unpinned, ungrouped native New Tabs. Pinned and grouped New Tabs are preserved as user-organized tabs. It does not replace the New Tab page, add a popup, or require configuration. It is designed for users who want this specific browsing workflow.
 
 ## Install from source
 

@@ -227,7 +227,7 @@ export function createChromeAdapter(options: AdapterOptions = {}) {
     }
   }
 
-  async function validateDestructiveTargets(windowId: number, tabIds: number[]) {
+  async function validateDestructiveTargets(windowId: number, tabIds: number[], { requireAnchor = false } = {}) {
     const windowResult = await inspectWindow(windowId);
     if (windowResult.kind !== MutationOutcomeKind.SUCCESS) return windowResult;
     if (windowResult.window.type !== NORMAL_WINDOW_TYPE) {
@@ -245,6 +245,11 @@ export function createChromeAdapter(options: AdapterOptions = {}) {
       if (tabResult.tab.windowId !== windowId) {
         return outcome(MutationOutcomeKind.TAB_GONE, {
           reason: "tab-not-in-window",
+        });
+      }
+      if (requireAnchor && !isAnchorTab(tabResult.tab)) {
+        return outcome(MutationOutcomeKind.TAB_GONE, {
+          reason: "tab-no-longer-anchor",
         });
       }
     }
@@ -291,8 +296,8 @@ export function createChromeAdapter(options: AdapterOptions = {}) {
     });
   }
 
-  async function requireDestructiveTargets(windowId: number, tabIds: number[]) {
-    const validation = await validateDestructiveTargets(windowId, tabIds);
+  async function requireDestructiveTargets(windowId: number, tabIds: number[], options = {}) {
+    const validation = await validateDestructiveTargets(windowId, tabIds, options);
     if (validation.kind !== MutationOutcomeKind.SUCCESS) {
       throw new SemanticMutationError(validation.kind);
     }
@@ -425,7 +430,7 @@ export function createChromeAdapter(options: AdapterOptions = {}) {
   async function moveTabRight(windowId: number, tabId: number) {
     const result = await runMutation(
       async () => {
-        await requireDestructiveTargets(windowId, [tabId]);
+        await requireDestructiveTargets(windowId, [tabId], { requireAnchor: true });
         return chromeApi.tabs.move(tabId, { index: -1 });
       },
       { windowId, tabIds: [tabId] }
