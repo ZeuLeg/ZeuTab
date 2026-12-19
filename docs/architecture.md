@@ -245,7 +245,7 @@ This avoids an extra convenience query while preserving the planner boundary.
 
 Structural/destructive mutations validate live target identity. `activateTab(windowId, tabId)` deliberately calls `chrome.tabs.update(tabId, { active: true })` directly for the focus hot path and then validates Chrome's returned tab/window identity.
 
-Duplicate removal additionally re-plans from a fresh populated normal window within every mutation attempt. A duplicate and its surviving anchor must both have committed New Tab URLs with no pending navigation away. The orphan-window cleanup applies the same committed-page requirement at its final read. Unconfirmed removal eligibility defers cleanup; the normal structural reconciliation path can recover from invalidated duplicate targets.
+Duplicate removal additionally re-plans from a fresh populated normal window within every mutation attempt. A duplicate and its surviving anchor must both have committed New Tab URLs with no pending navigation away. Orphan-window cleanup applies the same committed-page requirement and permits a bounded observation period for an anchor still loading. Every observation must still identify the same sole anchor in the same normal window. Unconfirmed removal eligibility defers cleanup; the normal structural reconciliation path can recover from invalidated duplicate targets.
 
 Adapter reads and validations are point-in-time observations, not atomic locks.
 

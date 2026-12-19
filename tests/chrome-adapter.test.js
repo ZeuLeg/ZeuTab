@@ -573,7 +573,43 @@ describe("orphan anchor cleanup", () => {
     const chromeApi = setupChrome({
       tabs: [tab(3, 0, { pendingUrl: "chrome://newtab/" })],
     });
-    const adapter = createChromeAdapter({ chromeApi });
+    const adapter = createChromeAdapter({ chromeApi, sleep: async () => {} });
+
+    await expect(adapter.removeOrphanedAnchor(10)).resolves.toEqual({
+      kind: MutationOutcomeKind.SUCCESS,
+      removed: false,
+    });
+    expect(chromeApi.tabs.remove).not.toHaveBeenCalled();
+  });
+
+  test("allows a pending orphan anchor to commit within the bounded observation period", async () => {
+    const loading = liveWindow([tab(3, 0, { url: "", pendingUrl: "chrome://newtab/" })]);
+    const committed = liveWindow([tab(3, 0, { url: "chrome://newtab/" })]);
+    const chromeApi = setupChrome({ window: loading });
+    chromeApi.windows.get
+      .mockResolvedValueOnce(loading)
+      .mockResolvedValueOnce(loading)
+      .mockResolvedValueOnce(loading)
+      .mockResolvedValueOnce(committed);
+    const adapter = createChromeAdapter({ chromeApi, sleep: async () => {} });
+
+    await expect(adapter.removeOrphanedAnchor(10)).resolves.toEqual({
+      kind: MutationOutcomeKind.SUCCESS,
+      removed: true,
+    });
+    expect(chromeApi.tabs.remove).toHaveBeenCalledWith(3);
+  });
+
+  test("preserves a window that gains a tab during the orphan observation period", async () => {
+    const loading = liveWindow([tab(3, 0, { url: "", pendingUrl: "chrome://newtab/" })]);
+    const occupied = liveWindow([tab(3, 0, { url: "chrome://newtab/" }), tab(4, 1)]);
+    const chromeApi = setupChrome({ window: loading });
+    chromeApi.windows.get
+      .mockResolvedValueOnce(loading)
+      .mockResolvedValueOnce(loading)
+      .mockResolvedValueOnce(loading)
+      .mockResolvedValueOnce(occupied);
+    const adapter = createChromeAdapter({ chromeApi, sleep: async () => {} });
 
     await expect(adapter.removeOrphanedAnchor(10)).resolves.toEqual({
       kind: MutationOutcomeKind.SUCCESS,

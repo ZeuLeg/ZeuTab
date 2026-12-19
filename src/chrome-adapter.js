@@ -9,6 +9,8 @@ import {
 
 const MISSING_TAB_ERROR_FRAGMENT = "No tab with id:";
 const MISSING_WINDOW_ERROR_FRAGMENT = "No window with id:";
+const ORPHAN_COMMIT_MAX_CHECKS = 10;
+const ORPHAN_COMMIT_CHECK_DELAY_MS = 100;
 
 class SemanticMutationError extends Error {
   constructor(kind) {
@@ -470,24 +472,35 @@ export function createChromeAdapter(options = {}) {
 
         const anchorId = snapshot.tabs[0].id;
         await requireDestructiveTargets(windowId, [anchorId]);
-        // Recheck after target validation. Another tab may have attached.
-        const finalRead = await readWindowSnapshot(windowId, {
-          includeCommitEvidence: true,
-        });
-        if (finalRead.kind !== MutationOutcomeKind.SUCCESS) {
-          throw new SemanticMutationError(finalRead.kind);
+        // A newly created background anchor may still be navigating while the
+        // final content tab detaches. Wait briefly for committed-page evidence,
+        // rechecking the complete orphan invariant on every observation.
+        const pause = sleep ?? ((ms) => new Promise((resolve) => setTimeout(resolve, ms)));
+        for (let check = 1; check <= ORPHAN_COMMIT_MAX_CHECKS; check += 1) {
+          const finalRead = await readWindowSnapshot(windowId, {
+            includeCommitEvidence: true,
+          });
+          if (finalRead.kind !== MutationOutcomeKind.SUCCESS) {
+            throw new SemanticMutationError(finalRead.kind);
+          }
+          if (
+            finalRead.snapshot.windowType !== NORMAL_WINDOW_TYPE ||
+            finalRead.snapshot.tabs.length !== 1 ||
+            finalRead.snapshot.tabs[0].id !== anchorId ||
+            !finalRead.snapshot.tabs[0].isAnchor
+          ) {
+            return { removed: false };
+          }
+          if (finalRead.committedAnchorIds.has(anchorId)) {
+            // The last tab's removal lets Chrome close the otherwise empty window.
+            await chromeApi.tabs.remove(anchorId);
+            return { removed: true };
+          }
+          if (check < ORPHAN_COMMIT_MAX_CHECKS) {
+            await pause(ORPHAN_COMMIT_CHECK_DELAY_MS);
+          }
         }
-        if (
-          finalRead.snapshot.windowType !== NORMAL_WINDOW_TYPE ||
-          finalRead.snapshot.tabs.length !== 1 ||
-          finalRead.snapshot.tabs[0].id !== anchorId ||
-          !finalRead.committedAnchorIds.has(anchorId)
-        ) {
-          return { removed: false };
-        }
-        // The last tab's removal lets Chrome close the otherwise empty window.
-        await chromeApi.tabs.remove(anchorId);
-        return { removed: true };
+        return { removed: false };
       },
       { windowId }
     );
