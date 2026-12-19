@@ -1,5 +1,6 @@
-import { isAnchorTab } from "./anchor.js";
+import { isAnchorTab, isCommittedAnchorTab } from "./anchor.js";
 import { CHROME_NEWTAB_URL, NORMAL_WINDOW_TYPE } from "./constants.js";
+import { planReconciliation } from "./reconcile-plan.js";
 import {
   DEFAULT_TAB_MUTATION_RETRY_POLICY,
   MutationOutcomeKind,
@@ -272,11 +273,22 @@ export function createChromeAdapter(options = {}) {
     }
   }
 
-  async function readWindowSnapshot(windowId) {
+  async function readWindowSnapshot(
+    windowId,
+    { includeCommitEvidence = false } = {}
+  ) {
     try {
       const liveWindow = await chromeApi.windows.get(windowId, { populate: true });
+      const snapshot = normalizeWindowSnapshot(liveWindow, windowId);
       return outcome(MutationOutcomeKind.SUCCESS, {
-        snapshot: normalizeWindowSnapshot(liveWindow, windowId),
+        snapshot,
+        ...(includeCommitEvidence
+          ? {
+              committedAnchorIds: new Set(
+                liveWindow.tabs.filter(isCommittedAnchorTab).map((tab) => tab.id)
+              ),
+            }
+          : {}),
       });
     } catch (error) {
       if (isMissingWindowError(error)) return outcome(MutationOutcomeKind.WINDOW_GONE);
@@ -406,7 +418,27 @@ export function createChromeAdapter(options = {}) {
 
     const result = await runMutation(
       async () => {
-        await requireDestructiveTargets(windowId, ids);
+        // Re-plan from one fresh populated window inside every retry. Closing
+        // requires stronger evidence than recognizing a prospective anchor.
+        const observation = await readWindowSnapshot(windowId, {
+          includeCommitEvidence: true,
+        });
+        if (observation.kind !== MutationOutcomeKind.SUCCESS) {
+          throw new SemanticMutationError(observation.kind);
+        }
+        if (observation.snapshot.windowType !== NORMAL_WINDOW_TYPE) {
+          throw new SemanticMutationError(MutationOutcomeKind.FATAL);
+        }
+        const plan = planReconciliation(observation.snapshot);
+        const duplicates = new Set(plan.duplicateTabIds ?? []);
+        if (
+          !observation.committedAnchorIds.has(plan.survivorTabId) ||
+          ids.some(
+            (id) => !duplicates.has(id) || !observation.committedAnchorIds.has(id)
+          )
+        ) {
+          throw new SemanticMutationError(MutationOutcomeKind.TAB_GONE);
+        }
         return chromeApi.tabs.remove(ids);
       },
       { windowId, tabIds: ids }
@@ -439,7 +471,9 @@ export function createChromeAdapter(options = {}) {
         const anchorId = snapshot.tabs[0].id;
         await requireDestructiveTargets(windowId, [anchorId]);
         // Recheck after target validation. Another tab may have attached.
-        const finalRead = await readWindowSnapshot(windowId);
+        const finalRead = await readWindowSnapshot(windowId, {
+          includeCommitEvidence: true,
+        });
         if (finalRead.kind !== MutationOutcomeKind.SUCCESS) {
           throw new SemanticMutationError(finalRead.kind);
         }
@@ -447,7 +481,7 @@ export function createChromeAdapter(options = {}) {
           finalRead.snapshot.windowType !== NORMAL_WINDOW_TYPE ||
           finalRead.snapshot.tabs.length !== 1 ||
           finalRead.snapshot.tabs[0].id !== anchorId ||
-          !finalRead.snapshot.tabs[0].isAnchor
+          !finalRead.committedAnchorIds.has(anchorId)
         ) {
           return { removed: false };
         }

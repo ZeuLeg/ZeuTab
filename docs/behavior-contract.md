@@ -41,6 +41,8 @@ Runtime in-memory state may be used for low-latency decisions when it is known t
 
 ## Failure behavior
 
+Duplicate and orphan-anchor cleanup must preserve tabs when the currently committed page cannot be confirmed as a New Tab. Duplicate cleanup must also preserve a live confirmed survivor. If removal eligibility is uncertain, prefer leaving tabs open to closing user content.
+
 Transient browser mutation failures must not be silently interpreted as success. If Chrome temporarily rejects a tab edit (for example while the user is dragging a tab), ZeuTab must either retry within a bounded policy or schedule bounded reconciliation so the window can converge later.
 
 Permanent or non-transient failures should not produce unbounded retry loops.
