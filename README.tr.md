@@ -16,6 +16,8 @@ Ayar, hesap veya özel Yeni Sekme tasarımı gerektirmez. Bu belirli sekme düze
 
 ## Kaynak kodundan kurulum
 
+ZeuTab masaüstü Google Chrome 115 ve üzerini hedefler. Güvenlik için Chrome'u güncel kararlı sürümde tutun. Diğer Chromium tarayıcıları doğrulanmamıştır.
+
 1. [Kaynak ZIP dosyasını indirin](https://github.com/ZeuLeg/ZeuTab/archive/refs/heads/main.zip) ve çıkarın.
 2. Node.js 24 ve npm ile kaynak klasöründe `npm ci` ve `npm run build` komutlarını çalıştırın.
 3. Chrome'da `chrome://extensions` adresini açın ve **Geliştirici modu** seçeneğini etkinleştirin.

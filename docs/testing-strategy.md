@@ -189,6 +189,16 @@ Chrome automation in this repository loads the extracted ZIP directory as an unp
 
 Useful larger suites include repeated active closes, rapid create/close cycles, repeated cross-window movement, transient edit conflicts, focus supersession storms, and delayed stale-completion storms. Add normal-CI stress only when runtime cost remains reasonable.
 
+## Browser compatibility gate
+
+The API floor is Chrome 102 because `storage.session` was introduced in that release. Extension API calls also reset service-worker lifetime timers starting in Chrome 110. ZeuTab conservatively declares Chrome 115 as its supported minimum: it is an older milestone with a reproducibly available Chrome for Testing build (115.0.5790.170). CI runs the event characterization and extracted-package product E2E on that exact minimum milestone in addition to current stable. Each run checks the actual browser version against the manifest; the minimum job rejects a silent fallback to a newer version. The old test browser is used only with isolated synthetic fixtures, not for real browsing. Compatibility evidence is for the tested versions and Linux automation environment; keep Chrome updated, and do not infer independent qualification of every intervening patch, OS, or other Chromium browser.
+
+Official references:
+- <https://developer.chrome.com/docs/extensions/reference/api/storage/>
+- <https://developer.chrome.com/docs/extensions/develop/concepts/service-workers/lifecycle/>
+- <https://developer.chrome.com/docs/extensions/reference/manifest/minimum-chrome-version>
+- <https://googlechromelabs.github.io/chrome-for-testing/>
+
 ## Static verification
 
 Current CI includes:

@@ -20,7 +20,7 @@ ZeuTab deliberately removes duplicate native New Tabs. It does not replace the N
 
 ## Install from source
 
-ZeuTab targets desktop Google Chrome (Manifest V3). Other Chromium browsers have not been qualified.
+ZeuTab targets desktop Google Chrome 115 or later (Manifest V3). Keep Chrome updated to the latest stable release. Other Chromium browsers have not been qualified. CI checks both Chrome 115 and current stable using Chrome for Testing.
 
 1. [Download the source ZIP](https://github.com/ZeuLeg/ZeuTab/archive/refs/heads/main.zip) and extract it, or clone this repository.
 2. With Node.js 24 and npm installed, run `npm ci` then `npm run build` from the source directory.

@@ -128,6 +128,8 @@ try {
 
   const manifest = JSON.parse(await readFile(path.join(extractRoot, "manifest.json"), "utf8"));
   assert.equal(manifest.manifest_version, 3);
+  assert.match(manifest.minimum_chrome_version, /^[1-9]\d*$/u);
+  assert.ok(Number(manifest.minimum_chrome_version) >= 102, "storage.session requires Chrome 102+");
   assert.equal(manifest.background?.type, "module");
   assert.equal(typeof manifest.background?.service_worker, "string");
   assert.deepEqual(new Set(manifest.permissions ?? []), new Set(["tabs", "storage"]));
