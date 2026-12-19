@@ -1,5 +1,6 @@
-import { createWindowControllerRuntime } from "../src/window-controller-runtime.js";
-import { MutationOutcomeKind } from "../src/tab-mutation-policy.js";
+import { describe, expect, test, vi } from "vitest";
+import { createWindowControllerRuntime } from "../dist/src/window-controller-runtime.js";
+import { MutationOutcomeKind } from "../dist/src/tab-mutation-policy.js";
 
 const success = (details = {}) => ({
   kind: MutationOutcomeKind.SUCCESS,
@@ -15,7 +16,7 @@ async function flushAsync(turns = 30) {
 describe("cold removal when bootstrap wins the worker-start race", () => {
   test("matching pre-wake session hint still reaches controller recovery", async () => {
     const adapter = {
-      readNormalWindowBootstraps: jest.fn(async () =>
+      readNormalWindowBootstraps: vi.fn(async () =>
         success({
           windowBootstraps: [
             {
@@ -26,20 +27,20 @@ describe("cold removal when bootstrap wins the worker-start race", () => {
           ],
         })
       ),
-      readWindowBootstrap: jest.fn(),
-      readWindowSnapshot: jest.fn(async () =>
+      readWindowBootstrap: vi.fn(),
+      readWindowSnapshot: vi.fn(async () =>
         success({ snapshot: snapshot([tab(2, 0), tab(3, 1, true)]) })
       ),
-      createRightmostAnchor: jest.fn(async () => success({ tabId: 3 })),
-      activateTab: jest.fn(async () => success()),
-      moveTabRight: jest.fn(async () => success()),
-      removeTabs: jest.fn(async () => success()),
+      createRightmostAnchor: vi.fn(async () => success({ tabId: 3 })),
+      activateTab: vi.fn(async () => success()),
+      moveTabRight: vi.fn(async () => success()),
+      removeTabs: vi.fn(async () => success()),
     };
     const sessionStore = {
-      readActiveTabHint: jest.fn(async () => 1),
-      seedActiveTabHint: jest.fn(async () => undefined),
-      writeActiveTabHint: jest.fn(async () => undefined),
-      clearWindow: jest.fn(async () => undefined),
+      readActiveTabHint: vi.fn(async () => 1),
+      seedActiveTabHint: vi.fn(async () => undefined),
+      writeActiveTabHint: vi.fn(async () => undefined),
+      clearWindow: vi.fn(async () => undefined),
     };
     const runtime = createWindowControllerRuntime({ adapter, sessionStore });
 

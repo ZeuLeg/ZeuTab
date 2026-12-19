@@ -1,11 +1,12 @@
+import { describe, expect, test } from "vitest";
 import {
   ControllerEffectKind,
   ControllerEventKind,
   ControllerPhase,
   createWindowControllerState,
   reduceWindowController,
-} from "../src/window-controller-contract.js";
-import { MutationOutcomeKind } from "../src/tab-mutation-policy.js";
+} from "../dist/src/window-controller-contract.js";
+import { MutationOutcomeKind } from "../dist/src/tab-mutation-policy.js";
 
 const step = (state, event) => reduceWindowController(state, event);
 const apply = (state, event) => step(state, event).state;

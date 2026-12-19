@@ -1,9 +1,10 @@
+import { describe, expect, test } from "vitest";
 import {
   ControllerEffectKind,
   ControllerEventKind,
   createWindowControllerState,
   reduceWindowController,
-} from "../src/window-controller-contract.js";
+} from "../dist/src/window-controller-contract.js";
 
 const step = (state, event) => reduceWindowController(state, event);
 

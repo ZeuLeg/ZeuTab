@@ -1,8 +1,9 @@
+import { describe, expect, test, vi } from "vitest";
 import {
   createChromeAdapter,
   normalizeWindowBootstrap,
-} from "../src/chrome-adapter.js";
-import { MutationOutcomeKind } from "../src/tab-mutation-policy.js";
+} from "../dist/src/chrome-adapter.js";
+import { MutationOutcomeKind } from "../dist/src/tab-mutation-policy.js";
 
 function tab(id, index, { active = false, url = "about:blank" } = {}, windowId = 10) {
   return { id, index, windowId, active, url };
@@ -15,15 +16,15 @@ function liveWindow(tabs, extras = {}) {
 function chromeFor(window) {
   return {
     windows: {
-      get: jest.fn(async () => window),
-      getAll: jest.fn(async () => [window]),
+      get: vi.fn(async () => window),
+      getAll: vi.fn(async () => [window]),
     },
     tabs: {
-      get: jest.fn(),
-      create: jest.fn(),
-      update: jest.fn(),
-      move: jest.fn(),
-      remove: jest.fn(),
+      get: vi.fn(),
+      create: vi.fn(),
+      update: vi.fn(),
+      move: vi.fn(),
+      remove: vi.fn(),
     },
   };
 }

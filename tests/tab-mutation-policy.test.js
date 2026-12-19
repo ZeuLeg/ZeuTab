@@ -1,8 +1,9 @@
+import { describe, expect, test, vi } from "vitest";
 import {
   DEFAULT_TAB_MUTATION_RETRY_POLICY,
   MutationOutcomeKind,
   runTabMutationWithRetry,
-} from "../src/tab-mutation-policy.js";
+} from "../dist/src/tab-mutation-policy.js";
 import {
   createCallRecorder,
   createDeferred,
@@ -103,7 +104,7 @@ describe("runTabMutationWithRetry", () => {
     const operation = createDeterministicOperationQueue([
       () => Promise.reject(new Error("terminal")),
     ]);
-    const classifier = jest.fn().mockResolvedValue(kind);
+    const classifier = vi.fn().mockResolvedValue(kind);
 
     await expect(
       runTabMutationWithRetry(() => operation.run(), {
