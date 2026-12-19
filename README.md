@@ -39,7 +39,7 @@ ZeuTab runs locally and has no runtime npm dependencies, analytics, remote code,
 | `tabs` | Identify native New Tabs and manage their position and focus. Chrome may display a broad browsing-history permission warning. |
 | `storage` | Keep temporary numeric tab/window recovery hints in `storage.session` across service-worker restarts. |
 
-ZeuTab does not persist browsing history or transmit tab data. Read the [privacy policy](https://zeutab.zeuleg.dev/privacy/) for details.
+ZeuTab runs only in regular, non-incognito windows. Chrome's manifest explicitly prevents enabling it in Incognito mode. ZeuTab does not persist browsing history or transmit tab data. Read the [privacy policy](https://zeutab.zeuleg.dev/privacy/) for details.
 
 ## Development
 

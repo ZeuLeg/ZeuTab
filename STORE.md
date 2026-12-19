@@ -24,6 +24,8 @@ Bu dosya, ZeuTab'ı Chrome Web Store'a yayınlamadan önce bilmen gerekenleri ö
 - `tabs`: `chrome://newtab/` anchor'ını tanımak, sekmeleri konumlandırmak ve aktif sekme kapanınca odağı yönetmek için.
 - `storage`: yalnızca `storage.session` kullanılır; pencere başına aktif tab ID'si Chrome oturumu boyunca düşük otoriteli kurtarma ipucu olarak tutulur. Browsing history saklanmaz ve hiçbir tab verisi dışarı gönderilmez.
 
+Gizli mod desteklenmez: manifestte `"incognito": "not_allowed"` ile gizli modda etkinleştirme engellenir.
+
 ## Tarayıcı uyumluluğu
 
 Minimum Chrome sürümü: 115 (Manifest V3). CI asgari Chrome for Testing sürümünü ve güncel kararlı sürümü ayrı ayrı doğrular. Kullanıcılara güncel Chrome önerilir.

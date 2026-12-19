@@ -27,7 +27,7 @@ Node.js ve npm yalnızca TypeScript kaynak kodunu derlemek için gerekir; oluşt
 
 ## Gizlilik
 
-`tabs` izni sekmeleri tanımak ve yönetmek için kullanılır; Chrome geniş kapsamlı bir izin uyarısı gösterebilir. `storage.session` yalnızca geçici sayısal sekme/pencere kurtarma bilgilerini tutar. ZeuTab tarama geçmişini kalıcı olarak saklamaz veya sekme verilerini dışarı göndermez.
+`tabs` izni sekmeleri tanımak ve yönetmek için kullanılır; Chrome geniş kapsamlı bir izin uyarısı gösterebilir. `storage.session` yalnızca geçici sayısal sekme/pencere kurtarma bilgilerini tutar. ZeuTab yalnızca normal, gizli olmayan pencerelerde çalışır. Chrome manifesti gizli modda etkinleştirilmesini engeller. ZeuTab tarama geçmişini kalıcı olarak saklamaz veya sekme verilerini dışarı göndermez.
 
 ## Geliştirme ve destek
 
