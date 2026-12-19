@@ -168,6 +168,25 @@ describe("WindowController runtime cutover adversarial bootstrap", () => {
     expect(sessionStore.writeActiveTabHint).not.toHaveBeenCalled();
   });
 
+  test("global bootstrap failures do not expose raw error details in diagnostic logs", async () => {
+    const logger = { warn: vi.fn() };
+    const adapter = createAdapter({
+      readNormalWindowBootstraps: vi.fn().mockRejectedValue({
+        url: "https://example.invalid/private",
+      }),
+    });
+    const runtime = createWindowControllerRuntime({
+      adapter,
+      sessionStore: createSessionStore(),
+      logger,
+    });
+    await runtime.bootstrapAllWindows();
+    expect(logger.warn).toHaveBeenCalledExactlyOnceWith(
+      "ZeuTab global bootstrap failed:",
+      "operation rejected"
+    );
+  });
+
   test("session read rejection cannot authorize cold focus", async () => {
     const adapter = createAdapter({
       readWindowBootstrap: vi.fn(async () =>
@@ -179,7 +198,7 @@ describe("WindowController runtime cutover adversarial bootstrap", () => {
       adapter,
       sessionStore: createSessionStore({
         readActiveTabHint: vi.fn(async () => {
-          throw new Error("session read rejected");
+          throw new Error("session read rejected: https://example.invalid/private");
         }),
       }),
       logger,
@@ -192,7 +211,7 @@ describe("WindowController runtime cutover adversarial bootstrap", () => {
     expect(adapter.activateTab).not.toHaveBeenCalled();
     expect(logger.warn).toHaveBeenCalledWith(
       "ZeuTab session recovery read failed:",
-      "session read rejected"
+      "operation rejected"
     );
   });
 
@@ -207,7 +226,7 @@ describe("WindowController runtime cutover adversarial bootstrap", () => {
       adapter,
       sessionStore: createSessionStore({
         writeActiveTabHint: vi.fn(async () => {
-          throw new Error("session write rejected");
+          throw new Error("session write rejected: https://example.invalid/private");
         }),
       }),
       logger,
@@ -220,7 +239,7 @@ describe("WindowController runtime cutover adversarial bootstrap", () => {
     expect(runtime.getControllerState(10)?.activeTabId).toBe(2);
     expect(logger.warn).toHaveBeenCalledWith(
       "ZeuTab session activation write failed:",
-      "session write rejected"
+      "operation rejected"
     );
   });
 });

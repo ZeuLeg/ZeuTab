@@ -26,12 +26,12 @@ interface WindowRecord {
 }
 interface PendingMove { windowId: number; sourceRecord: WindowRecord }
 
-function errorDetails(error: unknown): unknown {
-  return (error as { message?: unknown } | null | undefined)?.message ?? error;
-}
+// Browser/adapter errors may contain unexpected user-controlled details.
+// Keep diagnostics local and log only the operation and a fixed failure label.
+const REJECTED_OPERATION = "operation rejected";
 
 function ignorePromise(promise: Promise<unknown>, logger: Logger, message: string) {
-  void promise.catch((error: unknown) => logger.warn(message, errorDetails(error)));
+  void promise.catch(() => logger.warn(message, REJECTED_OPERATION));
 }
 
 export function createWindowControllerRuntime({
@@ -153,9 +153,9 @@ export function createWindowControllerRuntime({
         }
         return seedVerifiedRecord(windowId, record, result, observedRevision);
       })
-      .catch((error: unknown) => {
+      .catch(() => {
         if (records.get(windowId) === record) {
-          logger.warn("ZeuTab window bootstrap failed:", errorDetails(error));
+          logger.warn("ZeuTab window bootstrap failed:", REJECTED_OPERATION);
         }
         return false;
       })
@@ -221,8 +221,8 @@ export function createWindowControllerRuntime({
         }
         bootstrapCompleted = true;
       })
-      .catch((error: unknown) => {
-        logger.warn("ZeuTab global bootstrap failed:", errorDetails(error));
+      .catch(() => {
+        logger.warn("ZeuTab global bootstrap failed:", REJECTED_OPERATION);
       })
       .finally(() => {
         bootstrapPromise = null;
@@ -276,8 +276,8 @@ export function createWindowControllerRuntime({
     // remove-first history after live normal-window validation. This also covers
     // the wake race where post-removal bootstrap completes before onRemoved is
     // delivered: seed-only active identity has activationRevision === 0.
-    const hintPromise = sessionStore.readActiveTabHint(windowId).catch((error: unknown) => {
-      logger.warn("ZeuTab session recovery read failed:", errorDetails(error));
+    const hintPromise = sessionStore.readActiveTabHint(windowId).catch(() => {
+      logger.warn("ZeuTab session recovery read failed:", REJECTED_OPERATION);
       return null;
     });
     const validationPromise = ensureWindowValidated(windowId, record);
