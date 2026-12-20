@@ -506,79 +506,135 @@ test("ZeuTab behavior contract in real Chrome", { timeout: 150000 }, async (t) =
     }
   });
 
-  await t.test("Back to New Tab preserves tab identity and Forward history", async () => {
+  // Chrome may replace the initial New Tab history entry during the first
+  // navigation. Construct a non-initial New Tab entry and inspect the real
+  // navigation controller before exercising browser history traversal.
+  async function buildHistory(id, name) {
     const windowId = startupWindowId;
-    const initial = await waitForInvariant(driver, windowId);
-    const first = initial.tabs.find(isAnchor).id;
-    const firstUrl = historyUrl("history-first");
-    const secondUrl = historyUrl("history-second");
-    async function navigate(id, url) {
-      await waitFor(async () => (await queryTabs(driver, { windowId })).some(tab => tab.id === id && NEW_TAB_URLS.has(tab.url)), "New Tab had not committed");
+    const seed = historyUrl(`${name}-seed`);
+    const destination = historyUrl(name);
+    async function commit(url, predicate) {
       await driver.evaluate(`await chrome.tabs.update(${id}, { active: true, url: ${JSON.stringify(url)} }); return true;`);
-      await waitFor(async () => (await queryTabs(driver, { windowId })).find(tab => tab.id === id && tab.url === url), "Navigation did not commit");
-      return (await waitForInvariant(driver, windowId)).tabs.find(isAnchor).id;
+      await waitFor(async () => (await queryTabs(driver, { windowId })).some(tab => tab.id === id && predicate(tab.url)), `Navigation did not commit: ${url}`);
     }
-    async function back(id, expectedIds) {
-      await driver.evaluate(`await chrome.tabs.update(${id}, { active: true }); await chrome.tabs.goBack(${id}); return true;`);
-      await waitFor(async () => {
-        const tabs = await queryTabs(driver, { windowId });
-        const anchors = tabs.filter(isAnchor);
-        const rightmost = anchors.find(tab => tab.index === tabs.length - 1);
-        return rightmost?.id === id && rightmost.active && NEW_TAB_URLS.has(rightmost.url) &&
-          anchors.length === expectedIds.length && expectedIds.every(expected => anchors.some(tab => tab.id === expected));
-      }, "Returning tab was not preserved as the rightmost anchor");
+    await commit(seed, url => url === seed);
+    await waitForInvariant(driver, windowId);
+    await commit(NEW_TAB_URL, url => NEW_TAB_URLS.has(url));
+    await waitFor(async () => {
+      const tabs = await queryTabs(driver, { windowId });
+      const anchors = tabs.filter(isAnchor);
+      return anchors.length === 1 && anchors[0].id === id && anchors[0].index === tabs.length - 1;
+    }, "Explicit New Tab entry did not become anchor");
+    const target = await waitFor(async () => {
+      const pages = await getTargets(browser.port);
+      // Exactly one unpinned/ungrouped New Tab exists at this point.
+      return pages.find(page => page.type === "page" && NEW_TAB_URLS.has(page.url));
+    }, "New Tab target missing");
+    const connection = await CdpConnection.connect(target.webSocketDebuggerUrl);
+    try {
+      await connection.send("Page.navigate", { url: destination, transitionType: "typed" });
+      await waitFor(async () => (await queryTabs(driver, { windowId })).some(tab => tab.id === id && tab.url === destination), "Destination did not commit");
+      const history = await connection.send("Page.getNavigationHistory");
+      const previous = history.entries[history.currentIndex - 1];
+      assert.ok(previous && NEW_TAB_URLS.has(previous.url), `Test precondition: New Tab must be the previous real history entry; ${JSON.stringify(history)}`);
+      const current = history.entries[history.currentIndex];
+      assert.equal(current.url, destination);
+      return {
+        id, destination, previousId: previous.id, destinationId: current.id, connection,
+        disposable: (await waitForInvariant(driver, windowId)).tabs.find(isAnchor).id,
+      };
+    } catch (error) {
+      connection.close();
+      throw error;
     }
-    async function forward(id, url) {
-      await driver.evaluate(`await chrome.tabs.update(${id}, { active: true }); await chrome.tabs.goForward(${id}); return true;`);
-      await waitFor(async () => (await queryTabs(driver, { windowId })).find(tab => tab.id === id && tab.url === url), "Forward history was lost");
-      return (await waitForInvariant(driver, windowId)).tabs.find(isAnchor).id;
-    }
+  }
 
-    const disposable = await navigate(first, firstUrl);
-    assert.notEqual(disposable, first);
-    await back(first, [first]);
-    assert.equal((await queryTabs(driver, { windowId })).some(tab => tab.id === disposable), false);
+  async function traverse(fixture, direction) {
+    await driver.evaluate(`await chrome.tabs.update(${fixture.id}, { active: true }); return true;`);
+    await fixture.connection.send("Page.navigateToHistoryEntry", { entryId: direction === "back" ? fixture.previousId : fixture.destinationId });
+  }
 
-    const second = await forward(first, firstUrl);
-    assert.notEqual(second, first);
-    await navigate(second, secondUrl);
-    await back(second, [second]);
-    await back(first, [first, second]);
-    // Both New Tabs have reachable Forward entries. Neither may disappear.
-    await sleep(250);
-    const both = (await queryTabs(driver, { windowId })).filter(isAnchor);
-    assert.deepEqual(both.map(tab => tab.id).sort(), [first, second].sort());
-    await forward(second, secondUrl);
-    await forward(first, firstUrl);
+  async function waitForReturned(id, expectedIds) {
+    await waitFor(async () => {
+      const tabs = await queryTabs(driver, { windowId: startupWindowId });
+      const anchors = tabs.filter(isAnchor);
+      const rightmost = anchors.find(tab => tab.index === tabs.length - 1);
+      return rightmost?.id === id && rightmost.active && NEW_TAB_URLS.has(rightmost.url) &&
+        anchors.length === expectedIds.length && expectedIds.every(expected => anchors.some(tab => tab.id === expected));
+    }, "Returning tab was not preserved as the rightmost anchor");
+  }
+
+  async function forward(fixture) {
+    await traverse(fixture, "forward");
+    await waitFor(async () => (await queryTabs(driver, { windowId: startupWindowId })).some(tab => tab.id === fixture.id && tab.url === fixture.destination), "Forward history was lost");
+    return (await waitForInvariant(driver, startupWindowId)).tabs.find(isAnchor).id;
+  }
+
+  await t.test("Back to New Tab preserves tab identity and Forward history", async () => {
+    const initial = (await waitForInvariant(driver, startupWindowId)).tabs.find(isAnchor).id;
+    const first = await buildHistory(initial, "history-first");
+    try {
+      assert.notEqual(first.disposable, first.id);
+      await traverse(first, "back");
+      await waitForReturned(first.id, [first.id]);
+      assert.equal((await queryTabs(driver, { windowId: startupWindowId })).some(tab => tab.id === first.disposable), false);
+      const newAnchor = await forward(first);
+      assert.notEqual(newAnchor, first.id);
+      const second = await buildHistory(newAnchor, "history-second");
+      try {
+        await traverse(second, "back");
+        await waitForReturned(second.id, [second.id]);
+        await traverse(first, "back");
+        await waitForReturned(first.id, [first.id, second.id]);
+        await sleep(250);
+        const both = (await queryTabs(driver, { windowId: startupWindowId })).filter(isAnchor);
+        assert.deepEqual(both.map(tab => tab.id).sort(), [first.id, second.id].sort());
+        await forward(second);
+        await forward(first);
+      } finally {
+        second.connection.close();
+      }
+    } finally {
+      first.connection.close();
+    }
   });
 
   await t.test("a duplicated history-bearing New Tab is not treated as a fresh birth", async () => {
     const windowId = startupWindowId;
     const anchor = (await waitForInvariant(driver, windowId)).tabs.find(isAnchor).id;
-    const url = historyUrl("history-duplicate");
-    await waitFor(async () => (await queryTabs(driver, { windowId })).some(tab => tab.id === anchor && NEW_TAB_URLS.has(tab.url)), "New Tab had not committed");
-    await driver.evaluate(`await chrome.tabs.update(${anchor}, { active: true, url: ${JSON.stringify(url)} }); return true;`);
-    await waitFor(async () => (await queryTabs(driver, { windowId })).some(tab => tab.id === anchor && tab.url === url), "Navigation did not commit");
-    await waitForInvariant(driver, windowId);
-    await driver.evaluate(`await chrome.tabs.goBack(${anchor}); return true;`);
-    await waitFor(async () => {
-      const tabs = await queryTabs(driver, { windowId });
-      return tabs.filter(isAnchor).length === 1 && tabs.some(tab => tab.id === anchor && NEW_TAB_URLS.has(tab.url));
-    }, "History-bearing anchor disappeared");
-    const clone = await driver.evaluate(`return (await chrome.tabs.duplicate(${anchor})).id;`);
-    await waitFor(async () => {
-      const tabs = await queryTabs(driver, { windowId });
-      return [anchor, clone].every(id => tabs.some(tab => tab.id === id && NEW_TAB_URLS.has(tab.url)));
-    }, "Original or duplicated history-bearing tab was removed");
-    await sleep(250);
-    const tabs = await queryTabs(driver, { windowId });
-    assert.ok([anchor, clone].every(id => tabs.some(tab => tab.id === id)));
-    await driver.evaluate(`await chrome.tabs.goForward(${anchor}); await chrome.tabs.goForward(${clone}); return true;`);
-    await waitFor(async () => {
-      const tabs = await queryTabs(driver, { windowId });
-      return [anchor, clone].every(id => tabs.some(tab => tab.id === id && tab.url === url));
-    }, "Cloned tab history was lost");
-    await waitForInvariant(driver, windowId);
+    const fixture = await buildHistory(anchor, "history-duplicate");
+    try {
+      await traverse(fixture, "back");
+      await waitForReturned(anchor, [anchor]);
+      const knownTargets = new Set((await getTargets(browser.port)).map(page => page.id ?? page.targetId));
+      const clone = await driver.evaluate(`return (await chrome.tabs.duplicate(${anchor})).id;`);
+      await waitFor(async () => {
+        const tabs = await queryTabs(driver, { windowId });
+        return [anchor, clone].every(id => tabs.some(tab => tab.id === id && NEW_TAB_URLS.has(tab.url)));
+      }, "Original or duplicated history-bearing tab was removed");
+      const cloneTarget = await waitFor(async () => (await getTargets(browser.port)).find(page =>
+        page.type === "page" && NEW_TAB_URLS.has(page.url) && !knownTargets.has(page.id ?? page.targetId)), "Clone target missing");
+      const cloned = await CdpConnection.connect(cloneTarget.webSocketDebuggerUrl);
+      try {
+        const cloneHistory = await cloned.send("Page.getNavigationHistory");
+        const next = cloneHistory.entries[cloneHistory.currentIndex + 1];
+        assert.equal(next?.url, fixture.destination, "Chrome must clone the Forward entry");
+        await sleep(250);
+        const tabs = await queryTabs(driver, { windowId });
+        assert.ok([anchor, clone].every(id => tabs.some(tab => tab.id === id)));
+        await traverse(fixture, "forward");
+        await cloned.send("Page.navigateToHistoryEntry", { entryId: next.id });
+        await waitFor(async () => {
+          const tabs = await queryTabs(driver, { windowId });
+          return [anchor, clone].every(id => tabs.some(tab => tab.id === id && tab.url === fixture.destination));
+        }, "Cloned tab history was lost");
+        await waitForInvariant(driver, windowId);
+      } finally {
+        cloned.close();
+      }
+    } finally {
+      fixture.connection.close();
+    }
   });
 
 });
