@@ -1,5 +1,6 @@
 import assert from "node:assert/strict";
 import path from "node:path";
+import { createServer } from "node:http";
 import test from "node:test";
 import { fileURLToPath } from "node:url";
 import {
@@ -150,6 +151,18 @@ test("ZeuTab behavior contract in real Chrome", { timeout: 150000 }, async (t) =
   const launched = await launchChrome();
   t.after(() => launched.close());
   const { browser, driver } = launched;
+  // Browser-initiated navigation to a normal local HTTP document reliably
+  // creates real history entries; Chrome restricts top-level data: navigation.
+  const historyServer = createServer((_request, response) => {
+    response.writeHead(200, { "Content-Type": "text/html; charset=utf-8" });
+    response.end("<!doctype html><title>ZeuTab history fixture</title>");
+  });
+  await new Promise((resolve, reject) => {
+    historyServer.once("error", reject);
+    historyServer.listen(0, "127.0.0.1", resolve);
+  });
+  t.after(() => new Promise(resolve => historyServer.close(resolve)));
+  const historyUrl = name => `http://127.0.0.1:${historyServer.address().port}/${name}`;
 
   let lastStartupTabs = [];
   const startupAnchor = await waitFor(async () => {
@@ -497,9 +510,10 @@ test("ZeuTab behavior contract in real Chrome", { timeout: 150000 }, async (t) =
     const windowId = startupWindowId;
     const initial = await waitForInvariant(driver, windowId);
     const first = initial.tabs.find(isAnchor).id;
-    const firstUrl = syntheticUrl("history-first");
-    const secondUrl = syntheticUrl("history-second");
+    const firstUrl = historyUrl("history-first");
+    const secondUrl = historyUrl("history-second");
     async function navigate(id, url) {
+      await waitFor(async () => (await queryTabs(driver, { windowId })).some(tab => tab.id === id && NEW_TAB_URLS.has(tab.url)), "New Tab had not committed");
       await driver.evaluate(`await chrome.tabs.update(${id}, { active: true, url: ${JSON.stringify(url)} }); return true;`);
       await waitFor(async () => (await queryTabs(driver, { windowId })).find(tab => tab.id === id && tab.url === url), "Navigation did not commit");
       return (await waitForInvariant(driver, windowId)).tabs.find(isAnchor).id;
@@ -541,7 +555,8 @@ test("ZeuTab behavior contract in real Chrome", { timeout: 150000 }, async (t) =
   await t.test("a duplicated history-bearing New Tab is not treated as a fresh birth", async () => {
     const windowId = startupWindowId;
     const anchor = (await waitForInvariant(driver, windowId)).tabs.find(isAnchor).id;
-    const url = syntheticUrl("history-duplicate");
+    const url = historyUrl("history-duplicate");
+    await waitFor(async () => (await queryTabs(driver, { windowId })).some(tab => tab.id === anchor && NEW_TAB_URLS.has(tab.url)), "New Tab had not committed");
     await driver.evaluate(`await chrome.tabs.update(${anchor}, { active: true, url: ${JSON.stringify(url)} }); return true;`);
     await waitFor(async () => (await queryTabs(driver, { windowId })).some(tab => tab.id === anchor && tab.url === url), "Navigation did not commit");
     await waitForInvariant(driver, windowId);
