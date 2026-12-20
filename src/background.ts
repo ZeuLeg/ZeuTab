@@ -16,7 +16,7 @@ const gate = createConsentGate({
       runtime,
       stop() {
         runtime.dispose();
-        return Promise.all([sessionStore.drain(), provenance.drain()]).then(() => undefined);
+        return sessionStore.drain();
       },
     };
   },

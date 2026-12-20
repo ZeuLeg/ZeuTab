@@ -1,77 +1,33 @@
 import { isAnchorTab, isCommittedAnchorTab, isNewTabUrl } from "./anchor.js";
 import { isInteger } from "./constants.js";
 
-const KEY = "freshAnchorTabIds";
-type SessionStorage = Pick<typeof chrome.storage.session, "get" | "set" | "remove">;
-
 export interface AnchorDisposition {
   removable: boolean;
   preferred: boolean;
 }
 
 /**
- * A New Tab URL alone is not proof that a tab can be closed. Remember
- * positively observed fresh births, invalidate the proof on any evidence
- * of navigation away, and never persist URLs or a navigation history.
- * Unknown/restored tabs are retained. Session state survives MV3 idle wake.
+ * A New Tab URL alone is not proof that a tab can be closed. Freshness is
+ * evidence local to the currently active runtime, never persisted. A failed
+ * storage invalidation or an unobserved navigation across worker/consent
+ * boundaries must not allow an old ID to authorize a destructive mutation.
  */
 export function createAnchorProvenance({
-  storageSession = globalThis.chrome?.storage?.session,
   isActive = () => true,
-}: { storageSession?: SessionStorage; isActive?: () => boolean } = {}) {
+}: { isActive?: () => boolean } = {}) {
   const fresh = new Set<number>();
   const disqualified = new Set<number>();
-  const touched = new Set<number>();
   const preferred = new Map<number, number>();
-  let loaded = false;
-  let healthy = true;
-  const ready = (async () => {
-    try {
-      if (!isActive() || !storageSession) throw new Error("Unavailable");
-      const values: unknown = (await storageSession.get(KEY))[KEY];
-      if (!isActive()) return;
-      if (values !== undefined) {
-        if (!Array.isArray(values) || !values.every(isInteger)) throw new Error("Invalid provenance");
-        for (const id of values) if (!touched.has(id)) fresh.add(id);
-      }
-    } catch {
-      healthy = false;
-      fresh.clear();
-    } finally {
-      loaded = true;
-      touched.clear();
-    }
-  })();
-  let writes = ready;
-
-  function persist() {
-    writes = writes.then(async () => {
-      if (!isActive() || !healthy || !storageSession) return;
-      try {
-        await storageSession.set({ [KEY]: [...fresh] });
-      } catch {
-        // Never continue treating IDs as disposable after a failed write.
-        healthy = false;
-        fresh.clear();
-        if (isActive()) await storageSession.remove(KEY).catch(() => undefined);
-      }
-    });
-  }
 
   function rememberFresh(id: number) {
-    if (!isActive() || !healthy || disqualified.has(id)) return;
-    if (!loaded) touched.add(id);
-    if (fresh.has(id)) return;
+    if (!isActive() || disqualified.has(id)) return;
     fresh.add(id);
-    persist();
   }
 
   function protect(id: number) {
     if (!isActive()) return;
     disqualified.add(id);
-    const wasFresh = fresh.delete(id);
-    if (!loaded) touched.add(id);
-    if (wasFresh || !loaded) persist();
+    fresh.delete(id);
   }
 
   function observe(tab: chrome.tabs.Tab) {
@@ -120,7 +76,7 @@ export function createAnchorProvenance({
   }
 
   function isFresh(id: number) {
-    return isActive() && loaded && healthy && fresh.has(id) && !disqualified.has(id);
+    return isActive() && fresh.has(id) && !disqualified.has(id);
   }
 
   function classify(tab: chrome.tabs.Tab): AnchorDisposition {
@@ -132,7 +88,7 @@ export function createAnchorProvenance({
     };
   }
 
-  return Object.freeze({ ready, created, ownedCreated, updated, removed, classify, isFresh, drain: () => writes });
+  return Object.freeze({ created, ownedCreated, updated, removed, classify, isFresh });
 }
 
 export type AnchorProvenance = ReturnType<typeof createAnchorProvenance>;
