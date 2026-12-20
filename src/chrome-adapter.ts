@@ -1,4 +1,5 @@
 import { isAnchorTab, isCommittedAnchorTab } from "./anchor.js";
+import type { AnchorDisposition, AnchorProvenance } from "./anchor-provenance.js";
 import { CHROME_NEWTAB_URL, NORMAL_WINDOW_TYPE, isInteger } from "./constants.js";
 import { planReconciliation, type ReconcileTabSnapshot, type ReconcileWindowSnapshot } from "./reconcile-plan.js";
 import {
@@ -27,6 +28,7 @@ type PopulatedWindow = chrome.windows.Window & { id: number; type: NonNullable<c
 interface AdapterOptions {
   chromeApi?: Pick<typeof chrome, "tabs" | "windows">;
   isActive?: () => boolean;
+  provenance?: AnchorProvenance;
   retryPolicy?: RetryOptions;
   sleep?: NonNullable<RetryOptions["sleep"]>;
 }
@@ -90,7 +92,7 @@ function assertLiveWindowShape(liveWindow: chrome.windows.Window, expectedWindow
   }
 }
 
-export function normalizeWindowSnapshot(liveWindow: chrome.windows.Window, expectedWindowId?: number): ReconcileWindowSnapshot {
+export function normalizeWindowSnapshot(liveWindow: chrome.windows.Window, expectedWindowId?: number, classify?: (tab: chrome.tabs.Tab) => AnchorDisposition): ReconcileWindowSnapshot {
   assertLiveWindowShape(liveWindow, expectedWindowId);
 
   const seenIds = new Set();
@@ -121,6 +123,7 @@ export function normalizeWindowSnapshot(liveWindow: chrome.windows.Window, expec
       id: tab.id,
       index: tab.index,
       isAnchor: isAnchorTab(tab),
+      ...(classify ? classify(tab) : {}),
     };
   });
 
@@ -137,8 +140,8 @@ export function normalizeWindowSnapshot(liveWindow: chrome.windows.Window, expec
   };
 }
 
-export function normalizeWindowBootstrap(liveWindow: chrome.windows.Window, expectedWindowId?: number): WindowBootstrap {
-  const snapshot = normalizeWindowSnapshot(liveWindow, expectedWindowId);
+export function normalizeWindowBootstrap(liveWindow: chrome.windows.Window, expectedWindowId?: number, classify?: (tab: chrome.tabs.Tab) => AnchorDisposition): WindowBootstrap {
+  const snapshot = normalizeWindowSnapshot(liveWindow, expectedWindowId, classify);
   const activeTabs = liveWindow.tabs!.filter((tab) => tab.active === true);
   if (activeTabs.length !== 1 || !isInteger(activeTabs[0]?.id)) {
     throw new TypeError("Chrome window bootstrap has no unique active tab");
@@ -193,6 +196,7 @@ export function createChromeAdapter(options: AdapterOptions = {}) {
   const {
     chromeApi = globalThis.chrome,
     isActive = () => true,
+    provenance,
     retryPolicy = DEFAULT_TAB_MUTATION_RETRY_POLICY,
     sleep,
   } = options;
@@ -319,8 +323,9 @@ export function createChromeAdapter(options: AdapterOptions = {}) {
     { includeCommitEvidence = false } = {}
   ): Promise<AdapterResult<{ snapshot: ReconcileWindowSnapshot; committedAnchorIds?: Set<number> }>> {
     try {
+      await provenance?.ready;
       const liveWindow = await withConsent(() => chromeApi.windows.get(windowId, { populate: true }));
-      const snapshot = normalizeWindowSnapshot(liveWindow, windowId);
+      const snapshot = normalizeWindowSnapshot(liveWindow, windowId, provenance?.classify);
       return outcome(MutationOutcomeKind.SUCCESS, {
         snapshot,
         ...(includeCommitEvidence
@@ -351,6 +356,7 @@ export function createChromeAdapter(options: AdapterOptions = {}) {
 
   async function readNormalWindowSnapshots() {
     try {
+      await provenance?.ready;
       const liveWindows = await withConsent(() => chromeApi.windows.getAll({
         populate: true,
         windowTypes: [NORMAL_WINDOW_TYPE],
@@ -361,7 +367,7 @@ export function createChromeAdapter(options: AdapterOptions = {}) {
         }
         return {
           windowId: liveWindow.id,
-          snapshot: normalizeWindowSnapshot(liveWindow, liveWindow.id),
+          snapshot: normalizeWindowSnapshot(liveWindow, liveWindow.id, provenance?.classify),
         };
       });
       return outcome(MutationOutcomeKind.SUCCESS, { windowSnapshots });
@@ -372,10 +378,11 @@ export function createChromeAdapter(options: AdapterOptions = {}) {
 
   async function readWindowBootstrap(windowId: number) {
     try {
+      await provenance?.ready;
       const liveWindow = await withConsent(() => chromeApi.windows.get(windowId, { populate: true }));
       return outcome(
         MutationOutcomeKind.SUCCESS,
-        normalizeWindowBootstrap(liveWindow, windowId)
+        normalizeWindowBootstrap(liveWindow, windowId, provenance?.classify)
       );
     } catch (error) {
       if (isMissingWindowError(error)) return outcome(MutationOutcomeKind.WINDOW_GONE);
@@ -385,6 +392,7 @@ export function createChromeAdapter(options: AdapterOptions = {}) {
 
   async function readNormalWindowBootstraps() {
     try {
+      await provenance?.ready;
       const liveWindows = await withConsent(() => chromeApi.windows.getAll({
         populate: true,
         windowTypes: [NORMAL_WINDOW_TYPE],
@@ -395,7 +403,7 @@ export function createChromeAdapter(options: AdapterOptions = {}) {
         }
         return {
           windowId: liveWindow.id,
-          ...normalizeWindowBootstrap(liveWindow, liveWindow.id),
+          ...normalizeWindowBootstrap(liveWindow, liveWindow.id, provenance?.classify),
         };
       });
       return outcome(MutationOutcomeKind.SUCCESS, { windowBootstraps });
@@ -415,12 +423,14 @@ export function createChromeAdapter(options: AdapterOptions = {}) {
           throw new SemanticMutationError(MutationOutcomeKind.FATAL);
         }
 
-        return withConsent(() => chromeApi.tabs.create({
+        const created = await withConsent(() => chromeApi.tabs.create({
           windowId,
           index: snapshotResult.snapshot.tabs.length,
           url: CHROME_NEWTAB_URL,
           active,
         }));
+        provenance?.ownedCreated(created);
+        return created;
       },
       { windowId }
     );
@@ -476,7 +486,7 @@ export function createChromeAdapter(options: AdapterOptions = {}) {
           !isInteger(plan.survivorTabId) ||
           !observation.committedAnchorIds.has(plan.survivorTabId) ||
           ids.some(
-            (id) => !duplicates.has(id) || !observation.committedAnchorIds.has(id)
+            (id) => !duplicates.has(id) || !observation.committedAnchorIds.has(id) || provenance?.isFresh(id) !== true
           )
         ) {
           throw new SemanticMutationError(MutationOutcomeKind.TAB_GONE);
@@ -505,7 +515,8 @@ export function createChromeAdapter(options: AdapterOptions = {}) {
         if (
           snapshot.windowType !== NORMAL_WINDOW_TYPE ||
           snapshot.tabs.length !== 1 ||
-          !snapshot.tabs[0].isAnchor
+          !snapshot.tabs[0].isAnchor ||
+          snapshot.tabs[0].removable !== true
         ) {
           return { removed: false };
         }
@@ -527,7 +538,9 @@ export function createChromeAdapter(options: AdapterOptions = {}) {
             finalRead.snapshot.windowType !== NORMAL_WINDOW_TYPE ||
             finalRead.snapshot.tabs.length !== 1 ||
             finalRead.snapshot.tabs[0].id !== anchorId ||
-            !finalRead.snapshot.tabs[0].isAnchor
+            !finalRead.snapshot.tabs[0].isAnchor ||
+            finalRead.snapshot.tabs[0].removable !== true ||
+            provenance?.isFresh(anchorId) !== true
           ) {
             return { removed: false };
           }

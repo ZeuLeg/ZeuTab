@@ -8,7 +8,7 @@ const NEW_TAB_URLS = new Set<string>([
   CHROME_NEWTAB_INTERNAL_URL,
 ]);
 
-function isNewTabUrl(url: string | undefined) {
+export function isNewTabUrl(url: string | undefined) {
   return Boolean(url && NEW_TAB_URLS.has(url));
 }
 

@@ -12,6 +12,9 @@ export interface ReconcileTabSnapshot {
   id: number;
   index: number;
   isAnchor: boolean;
+  // Only affirmative freshness evidence permits destructive cleanup.
+  removable?: boolean;
+  preferred?: boolean;
 }
 
 export interface ReconcileWindowSnapshot {
@@ -58,9 +61,13 @@ export function planReconciliation(snapshot: ReconcileWindowSnapshot): Reconcile
     };
   }
 
-  const survivor = anchorTabs[anchorTabs.length - 1];
+  // Prefer an explicitly returned tab; otherwise retain a protected NTP
+  // rather than a disposable one. The rightmost candidate breaks ties.
+  const retained = anchorTabs.filter((tab) => tab.removable !== true);
+  const preferred = retained.filter((tab) => tab.preferred === true);
+  const survivor = preferred.at(-1) ?? retained.at(-1) ?? anchorTabs.at(-1)!;
   const duplicateTabIds = anchorTabs
-    .slice(0, -1)
+    .filter((tab) => tab.id !== survivor.id && tab.removable === true)
     .map((tab) => tab.id);
   const rightmostTab = orderedTabs[orderedTabs.length - 1];
   const mustMoveRight = survivor.index !== rightmostTab.index;

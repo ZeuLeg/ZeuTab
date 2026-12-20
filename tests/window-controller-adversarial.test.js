@@ -9,7 +9,7 @@ const success = (details = {}) => ({
   kind: MutationOutcomeKind.SUCCESS,
   ...details,
 });
-const tab = (id, index, isAnchor = false) => ({ id, index, isAnchor });
+const tab = (id, index, isAnchor = false) => ({ id, index, isAnchor, removable: isAnchor });
 const snapshot = (tabs) => ({ windowType: "normal", tabs });
 
 function createAdapter() {

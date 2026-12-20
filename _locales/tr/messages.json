@@ -9,7 +9,7 @@
     "message": "ZeuTab’ı etkinleştirmeden önce"
   },
   "consentDescription": {
-    "message": "ZeuTab her normal pencerenin sağında bir gerçek Yeni Sekme tutar. Yeni Sekmeleri oluşturur, taşır ve fazladan sabitlenmemiş, gruplandırılmamış Yeni Sekmeleri kapatır. Aktif sekmeyi kapattığınızda odağı değiştirir."
+    "message": "ZeuTab her normal pencerenin sağında bir gerçek Yeni Sekme tutar. Yeni Sekmeleri oluşturur, taşır ve yalnızca yeni oluşturulmuş olduğu bilinen fazladan sabitlenmemiş, gruplandırılmamış Yeni Sekmeleri kapatır. Geçmişi olabilecek sekmeleri korur. Aktif sekmeyi kapattığınızda odağı değiştirir."
   },
   "consentData": {
     "message": "ZeuTab, gerçek Yeni Sekmeleri tanımak için açık sekme URL’lerini cihazda kontrol eder. Kurtarma için geçici sayısal sekme ve pencere kimliklerini kullanır. Tarama geçmişini saklamaz veya sekme verilerini dışarı göndermez."

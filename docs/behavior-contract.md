@@ -12,7 +12,7 @@ For every normal, non-incognito Chrome window:
 
 1. Exactly one unpinned, ungrouped real Chrome New Tab acts as the **anchor**. Pinned and grouped New Tabs are user-organized content: ZeuTab does not move or remove them as anchors.
 2. The anchor is always the rightmost tab.
-3. If multiple anchor tabs exist, ZeuTab converges to one anchor and keeps the rightmost valid one.
+3. There is one logical anchor. When the user returns to a New Tab through navigation, prefer that tab as the anchor without changing its history. Close only duplicates with positive freshness evidence. If several New Tabs may contain history, keep them all; the active returning tab becomes rightmost. Otherwise prefer a protected candidate, using the rightmost candidate to break ties.
 4. If the anchor is moved away from the right edge, ZeuTab returns it to the far right.
 5. If the anchor navigates away from Chrome's New Tab page, is pinned, or joins a group, it stops being an anchor and ZeuTab creates or selects a replacement.
 6. Closing the active tab transfers focus to the anchor as directly as the platform allows.
@@ -20,7 +20,7 @@ For every normal, non-incognito Chrome window:
 8. Closing the active anchor recreates or selects a replacement anchor and transfers focus to it.
 9. Moving tabs between windows causes both the source and destination windows to converge back to the contract.
 10. Browser startup, extension startup/install, and Manifest V3 service-worker restarts must rebuild sufficient runtime state and reconcile already-open normal windows.
-11. When a content tab moves out of a verified normal window and only the New Tab anchor remains, ZeuTab removes that orphaned anchor so Chrome can close the empty source window. An intentionally opened New Tab-only window with no tab-detach event stays open. Moving the anchor itself does not trigger this cleanup.
+11. When a content tab moves out of a verified normal window and only the New Tab anchor remains, ZeuTab removes that orphaned anchor only if it has positive freshness evidence, so Chrome can close the empty source window. An intentionally opened New Tab-only window with no tab-detach event stays open. Moving the anchor itself does not trigger this cleanup.
 
 ## Focus hot path
 
@@ -41,7 +41,7 @@ Runtime in-memory state may be used for low-latency decisions when it is known t
 
 ## Failure behavior
 
-Duplicate and orphan-anchor cleanup must preserve tabs when the currently committed page cannot be confirmed as an eligible (unpinned, ungrouped) New Tab. Duplicate cleanup must also preserve a live confirmed survivor. If removal eligibility is uncertain, prefer leaving tabs open to closing user content.
+Duplicate and orphan-anchor cleanup must preserve tabs when the currently committed page cannot be confirmed as an eligible (unpinned, ungrouped) New Tab. A current New Tab URL is not proof of an empty history. Chrome exposes no read-only per-tab back/forward history query to this extension. ZeuTab records positively observed new births and its own anchor creation using temporary numeric IDs in session storage; any observed non-New-Tab navigation or user organization invalidates freshness. Unknown, restored, and potentially history-bearing tabs are protected. Duplicate cleanup must also preserve a live confirmed survivor. If removal eligibility is uncertain, prefer leaving tabs open to closing user content.
 
 Transient browser mutation failures must not be silently interpreted as success. If Chrome temporarily rejects a tab edit (for example while the user is dragging a tab), ZeuTab must either retry within a bounded policy or schedule bounded reconciliation so the window can converge later.
 

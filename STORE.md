@@ -4,12 +4,12 @@ Hedef: mevcut özel (Private) ZeuTab mağaza kaydını, aynı eklenti kimliği k
 
 ## Tek amaç ve izinler
 
-ZeuTab, normal ve gizli olmayan Chrome pencerelerinde en sağda bir sabitlenmemiş, gruplandırılmamış gerçek Yeni Sekme sayfasını hazır tutar. Fazladan uygun Yeni Sekmeleri kapatır, sabitlenmiş/gruplanmış sekmeleri korur ve aktif sekme kapandığında odağı anchor'a yönlendirir.
+ZeuTab, normal ve gizli olmayan Chrome pencerelerinde en sağda bir sabitlenmemiş, gruplandırılmamış gerçek Yeni Sekme sayfasını hazır tutar. Yalnızca yeni oluşturulduğuna dair kanıt bulunan fazladan uygun Yeni Sekmeleri kapatır, geçmişi olabilecek veya sabitlenmiş/gruplanmış sekmeleri korur ve aktif sekme kapandığında odağı anchor'a yönlendirir.
 
 | İzin | Gerekçe |
 | --- | --- |
 | `tabs` | Var olan sekmelerde `url` ve `pendingUrl` alanlarından Chrome'un gerçek Yeni Sekme sayfasını belirlemek; sekme/pencere kimliği, konum, aktiflik, pin ve grup durumuyla güvenli biçimde yönetmek. |
-| `storage` | `chrome.storage.local`: onay sürümü ve başlangıç ekranının gösterilme durumu. `chrome.storage.session`: pencere başına son bilinen aktif sekmenin sayısal kimliğini, MV3 service worker yeniden başladığında kurtarma ipucu olarak tutmak. |
+| `storage` | `chrome.storage.local`: onay sürümü ve başlangıç ekranının gösterilme durumu. `chrome.storage.session`: pencere başına son bilinen aktif sekmenin ve kullanılmamış Yeni Sekmelerin sayısal kimliklerini, MV3 service worker yeniden başladığında kurtarma ipucu olarak tutmak. |
 
 `tabs` izni daha geniş tab metadata erişimi sağlar, fakat ZeuTab başlık ve favicon URL'sini kullanmaz. Tek bir geçici aktif sekmeye izin veren `activeTab`, otomatik çok pencereli çalışma için yeterli değildir. Host permissions, `history`, `cookies`, `scripting`, `tabGroups` ve içerik betikleri yoktur. Eklenti gizli modda etkinleştirilemez.
 
