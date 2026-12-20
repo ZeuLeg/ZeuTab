@@ -10,7 +10,7 @@ Her normal Chrome penceresinin en sağında bir gerçek Yeni Sekme sayfasını h
 - Bu sekmeden başka bir sayfaya gittiğinizde yeni bir boş sekme hazırlar.
 - Aktif sekmeyi kapattığınızda Yeni Sekme sayfasına dönmenizi sağlar.
 - Arka plandaki sekmeleri kapatırken odağı değiştirmez.
-- Yalnızca yeni oluşturulduğuna dair kanıt bulunan fazladan sabitlenmemiş ve gruplandırılmamış Yeni Sekmeleri kapatır. Geri giderek Yeni Sekmeye döndüğünüzde o sekme, ileri geçmişi silinmeden yeni anchor olabilir. Geçmişi belirsiz veya geçmiş içerebilecek sekmeleri, ayrıca sabitlenmiş ve gruplanmış sekmeleri korur. Kullanılmamış sekme kanıtı yalnızca çalışan service worker belleğinde tutulur; worker yeniden başladığında veya onay yeniden verildiğinde mevcut Yeni Sekmeler açık kalabilir.
+- Yalnızca yeni oluşturulduğuna dair kanıt bulunan fazladan sabitlenmemiş, gruplandırılmamış ve Bölünmüş Görünüm (Split View) dışında kalan Yeni Sekmeleri kapatır. Geri giderek Yeni Sekmeye döndüğünüzde o sekme, ileri geçmişi silinmeden yeni anchor olabilir. Geçmişi belirsiz veya geçmiş içerebilecek sekmeleri, ayrıca sabitlenmiş, gruplanmış ve Bölünmüş Görünüm içindeki sekmeleri korur. Kullanılmamış sekme kanıtı yalnızca çalışan service worker belleğinde tutulur; worker yeniden başladığında veya onay yeniden verildiğinde mevcut Yeni Sekmeler açık kalabilir.
 
 Hesap veya özel Yeni Sekme tasarımı gerektirmez. İlk kullanımda açık onay verilene kadar sekme yönetimi kapalıdır. Bu belirli sekme düzenini tercih eden masaüstü Chrome kullanıcıları için geliştirilmiştir.
 

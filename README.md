@@ -16,7 +16,7 @@ If you prefer to start your next task from a fresh tab instead of returning to a
 - Close background tabs without changing focus.
 - Automatically reconcile tabs after window moves and browser restarts.
 
-ZeuTab closes duplicate unpinned, ungrouped native New Tabs only when it has evidence that they are fresh. Returning to a New Tab can make it the new rightmost anchor without losing Forward history. Other New Tabs whose history is unknown or potentially nonempty, as well as pinned and grouped tabs, are preserved. Freshness evidence is kept only in the current service worker’s memory; existing New Tabs may remain open after the worker restarts or consent is re-enabled. It does not replace the New Tab page. It stays inactive until you explicitly enable it in its consent settings. It is designed for users who want this specific browsing workflow.
+ZeuTab closes duplicate unpinned, ungrouped native New Tabs outside Split View only when it has evidence that they are fresh. Returning to a New Tab can make it the new rightmost anchor without losing Forward history. Other New Tabs whose history is unknown or potentially nonempty, as well as pinned, grouped and Split View tabs, are preserved. Freshness evidence is kept only in the current service worker’s memory; existing New Tabs may remain open after the worker restarts or consent is re-enabled. It does not replace the New Tab page. It stays inactive until you explicitly enable it in its consent settings. It is designed for users who want this specific browsing workflow.
 
 ## Install from source
 

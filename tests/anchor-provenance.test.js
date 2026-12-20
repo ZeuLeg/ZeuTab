@@ -42,11 +42,22 @@ describe("anchor freshness provenance", () => {
 
   test("an observed normal page or user organization is never made disposable", () => {
     const p = createAnchorProvenance();
-    for (const [id, extras] of [[1, { url: PAGE }], [2, { pinned: true }], [3, { groupId: 5 }]]) {
+    for (const [id, extras] of [[1, { url: PAGE }], [2, { pinned: true }], [3, { groupId: 5 }], [4, { splitViewId: 0 }]]) {
       p.ownedCreated(tab(id));
       p.classify(tab(id, extras));
       expect(p.classify(tab(id)).removable).toBe(false);
     }
+  });
+
+  test("joining and leaving a Split View never restores disposable freshness", () => {
+    const p = createAnchorProvenance();
+    p.ownedCreated(tab(1, { splitViewId: -1 }));
+    expect(p.isFresh(1)).toBe(true);
+    p.updated(tab(1, { splitViewId: 0 }), { splitViewId: 0 });
+    expect(p.isFresh(1)).toBe(false);
+    p.updated(tab(1, { splitViewId: -1 }), { splitViewId: -1 });
+    p.ownedCreated(tab(1)); // A late creation result cannot undo protection.
+    expect(p.classify(tab(1)).removable).toBe(false);
   });
 
   test("a new runtime does not inherit freshness, but still recognizes new births", () => {

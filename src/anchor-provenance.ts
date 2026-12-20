@@ -1,4 +1,4 @@
-import { isAnchorTab, isCommittedAnchorTab, isNewTabUrl } from "./anchor.js";
+import { isAnchorTab, isCommittedAnchorTab, isNewTabUrl, isUserOrganizedTab } from "./anchor.js";
 import { isInteger } from "./constants.js";
 
 export interface AnchorDisposition {
@@ -36,7 +36,7 @@ export function createAnchorProvenance({
     // if the tab is already going back, or the navigation is cancelled.
     if ((tab.url && !isNewTabUrl(tab.url)) ||
         (tab.pendingUrl && !isNewTabUrl(tab.pendingUrl)) ||
-        tab.pinned || (typeof tab.groupId === "number" && tab.groupId !== -1)) {
+        isUserOrganizedTab(tab)) {
       protect(tab.id);
     }
   }

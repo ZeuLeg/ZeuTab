@@ -45,6 +45,8 @@ describe("user-organized New Tabs", () => {
     { pinned: true, groupId: -1 },
     { pinned: false, groupId: 0 },
     { pinned: false, groupId: 7 },
+    { pinned: false, groupId: -1, splitViewId: 0 },
+    { pinned: false, groupId: -1, splitViewId: 7 },
   ])("protects committed and loading New Tabs with %j", (organization) => {
     const committed = { url: "chrome://newtab/", ...organization };
     const loading = { pendingUrl: "chrome://newtab/", ...organization };
@@ -53,8 +55,8 @@ describe("user-organized New Tabs", () => {
     expect(isAnchorTab(loading)).toBe(false);
   });
 
-  test("ordinary ungrouped and unpinned New Tab remains eligible", () => {
-    const tab = { url: "chrome://newtab/", pinned: false, groupId: -1 };
+  test.each([undefined, -1])("ordinary New Tab with splitViewId=%s remains eligible", (splitViewId) => {
+    const tab = { url: "chrome://newtab/", pinned: false, groupId: -1, splitViewId };
     expect(isAnchorTab(tab)).toBe(true);
     expect(isCommittedAnchorTab(tab)).toBe(true);
   });

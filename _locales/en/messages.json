@@ -9,7 +9,7 @@
     "message": "Before enabling ZeuTab"
   },
   "consentDescription": {
-    "message": "ZeuTab keeps one native New Tab at the right of each regular window. It creates, moves and closes fresh duplicate unpinned, ungrouped New Tabs (tabs with possible navigation history are preserved), and changes focus when you close the active tab."
+    "message": "ZeuTab keeps one native New Tab at the right of each regular window. It creates, moves and closes fresh duplicate unpinned, ungrouped New Tabs outside Split View (tabs with possible navigation history are preserved), and changes focus when you close the active tab."
   },
   "consentData": {
     "message": "To identify native New Tabs, ZeuTab checks open tab URLs locally. It uses temporary numeric tab and window identifiers for recovery. It does not store browsing history or send tab data anywhere."
