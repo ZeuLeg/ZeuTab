@@ -323,7 +323,6 @@ export function createChromeAdapter(options: AdapterOptions = {}) {
     { includeCommitEvidence = false } = {}
   ): Promise<AdapterResult<{ snapshot: ReconcileWindowSnapshot; committedAnchorIds?: Set<number> }>> {
     try {
-      await provenance?.ready;
       const liveWindow = await withConsent(() => chromeApi.windows.get(windowId, { populate: true }));
       const snapshot = normalizeWindowSnapshot(liveWindow, windowId, provenance?.classify);
       return outcome(MutationOutcomeKind.SUCCESS, {
@@ -356,7 +355,6 @@ export function createChromeAdapter(options: AdapterOptions = {}) {
 
   async function readNormalWindowSnapshots() {
     try {
-      await provenance?.ready;
       const liveWindows = await withConsent(() => chromeApi.windows.getAll({
         populate: true,
         windowTypes: [NORMAL_WINDOW_TYPE],
@@ -378,7 +376,6 @@ export function createChromeAdapter(options: AdapterOptions = {}) {
 
   async function readWindowBootstrap(windowId: number) {
     try {
-      await provenance?.ready;
       const liveWindow = await withConsent(() => chromeApi.windows.get(windowId, { populate: true }));
       return outcome(
         MutationOutcomeKind.SUCCESS,
@@ -392,7 +389,6 @@ export function createChromeAdapter(options: AdapterOptions = {}) {
 
   async function readNormalWindowBootstraps() {
     try {
-      await provenance?.ready;
       const liveWindows = await withConsent(() => chromeApi.windows.getAll({
         populate: true,
         windowTypes: [NORMAL_WINDOW_TYPE],

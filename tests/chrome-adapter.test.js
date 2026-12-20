@@ -12,7 +12,6 @@ import {
 
 // Explicitly provide positive evidence for the legacy disposable-anchor fixtures.
 const freshProvenance = {
-  ready: Promise.resolve(),
   classify: () => ({ removable: true, preferred: false }),
   isFresh: () => true,
   ownedCreated: () => {},

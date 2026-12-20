@@ -570,7 +570,7 @@ test("ZeuTab behavior contract in real Chrome", { timeout: 150000 }, async (t) =
     return (await waitForInvariant(driver, startupWindowId)).tabs.find(isAnchor).id;
   }
 
-  await t.test("Back to New Tab preserves tab identity and Forward history", async () => {
+  await t.test("Back to New Tab preserves tab identity and Forward history even after a stale-proof cold wake", async () => {
     const initial = (await waitForInvariant(driver, startupWindowId)).tabs.find(isAnchor).id;
     const first = await buildHistory(initial, "history-first");
     try {
@@ -589,6 +589,33 @@ test("ZeuTab behavior contract in real Chrome", { timeout: 150000 }, async (t) =
         await sleep(250);
         const both = (await queryTabs(driver, { windowId: startupWindowId })).filter(isAnchor);
         assert.deepEqual(both.map(tab => tab.id).sort(), [first.id, second.id].sort());
+
+        // Model a stale proof left behind by an older runtime when both its
+        // invalidation write and cleanup failed. Both tabs have real Forward
+        // entries. Natural idle termination must not give that ID authority.
+        await driver.evaluate(`await chrome.storage.session.set({ freshAnchorTabIds: [${first.id}] }); return true;`);
+        await waitFor(
+          async () => !(await getTargets(browser.port)).some(
+            target => target.type === "service_worker" &&
+              target.url.endsWith(BACKGROUND_WORKER_PATH)
+          ),
+          "ZeuTab worker did not become idle before the stale-proof wake",
+          45000
+        );
+        // A browser-created content tab wakes the worker and requests actual
+        // structural reconciliation, without accessing its internals.
+        const wake = await createUserTab(browser, driver, startupWindowId, "stale-proof-wake");
+        await waitFor(async () => {
+          const tabs = await queryTabs(driver, { windowId: startupWindowId });
+          const anchors = tabs.filter(isAnchor);
+          return anchors.length === 2 &&
+            [first.id, second.id].every(id => anchors.some(tab => tab.id === id)) &&
+            anchors.some(tab => tab.index === tabs.length - 1);
+        }, "Stale proof caused a history-bearing New Tab to disappear");
+        await sleep(250);
+        const afterWake = (await queryTabs(driver, { windowId: startupWindowId })).filter(isAnchor);
+        assert.deepEqual(afterWake.map(tab => tab.id).sort(), [first.id, second.id].sort());
+        await closeBrowserTarget(browser.port, wake.targetId);
         await forward(second);
         await forward(first);
       } finally {
