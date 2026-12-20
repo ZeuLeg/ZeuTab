@@ -19,7 +19,7 @@ function snapshot(tabs, windowType = "normal") {
 }
 
 function tab(id, index, isAnchor = false) {
-  return { id, index, isAnchor };
+  return { id, index, isAnchor, removable: isAnchor };
 }
 
 const defaultSnapshot = () => snapshot([tab(1, 0), tab(3, 1, true)]);

@@ -5,7 +5,7 @@ import {
 } from "../dist/src/reconcile-plan.js";
 
 function tab(id, index, isAnchor = false) {
-  return { id, index, isAnchor };
+  return { id, index, isAnchor, removable: isAnchor };
 }
 
 function snapshot(tabs, windowType = "normal") {
@@ -39,7 +39,7 @@ function generatedSnapshots(seed, count) {
       id: sample * 100 + index + 1,
       index,
       isAnchor: random() < 0.38,
-    }));
+    })).map(tab => ({ ...tab, removable: tab.isAnchor }));
     generated.push(
       snapshot(
         shuffle(tabs, random),
@@ -225,5 +225,27 @@ describe("planReconciliation", () => {
         throw error;
       }
     }
+  });
+});
+
+describe("history-safe anchor selection", () => {
+  test("a returned New Tab replaces a disposable rightmost anchor", () => {
+    expect(planReconciliation(snapshot([
+      { ...tab(1, 0, true), removable: false, preferred: true },
+      tab(2, 1),
+      tab(3, 2, true),
+    ]))).toEqual({ kind: ReconcilePlanKind.REMOVE_DUPLICATES_THEN_MOVE, survivorTabId: 1, duplicateTabIds: [3] });
+  });
+  test("preserves both history-bearing New Tabs and moves only the preferred one", () => {
+    expect(planReconciliation(snapshot([
+      { ...tab(1, 0, true), removable: false, preferred: true },
+      { ...tab(2, 1, true), removable: false },
+    ]))).toEqual({ kind: ReconcilePlanKind.MOVE_ANCHOR_RIGHT, survivorTabId: 1 });
+  });
+  test("unknown history is fail-closed, including snapshots without provenance", () => {
+    expect(planReconciliation(snapshot([
+      { id: 1, index: 0, isAnchor: true },
+      { id: 2, index: 1, isAnchor: true },
+    ]))).toEqual({ kind: ReconcilePlanKind.NO_OP, reason: "already-valid", survivorTabId: 2 });
   });
 });

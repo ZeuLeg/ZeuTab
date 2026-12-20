@@ -1,4 +1,5 @@
 import { isAnchorTab } from "./anchor.js";
+import type { AnchorProvenance } from "./anchor-provenance.js";
 import { NORMAL_WINDOW_TYPE, isInteger } from "./constants.js";
 import type { ChromeAdapter, WindowBootstrap } from "./chrome-adapter.js";
 import type { SessionStore } from "./window-controller-session.js";
@@ -15,6 +16,7 @@ type Logger = Pick<Console, "warn">;
 interface RuntimeOptions {
   adapter: ChromeAdapter;
   sessionStore: SessionStore;
+  provenance?: AnchorProvenance;
   logger?: Logger;
   schedule?: Schedule;
 }
@@ -37,6 +39,7 @@ function ignorePromise(promise: Promise<unknown>, logger: Logger, message: strin
 export function createWindowControllerRuntime({
   adapter,
   sessionStore,
+  provenance,
   logger = console,
   schedule,
 }: RuntimeOptions) {
@@ -250,6 +253,7 @@ export function createWindowControllerRuntime({
 
   async function handleRemoved(tabId: number, removeInfo: chrome.tabs.OnRemovedInfo) {
     if (!isInteger(tabId) || !isInteger(removeInfo?.windowId)) return;
+    provenance?.removed(tabId);
     const windowId = removeInfo.windowId;
     const record = records.get(windowId) ?? getOrCreateRecord(windowId);
     if (!record) return;
@@ -298,11 +302,13 @@ export function createWindowControllerRuntime({
 
   function handleCreated(tab: chrome.tabs.Tab) {
     if (!isInteger(tab?.windowId)) return;
+    provenance?.created(tab);
     route(tab.windowId, { kind: ControllerEventKind.TAB_CREATED });
   }
 
   function handleUpdated(tabId: number, _changeInfo: chrome.tabs.OnUpdatedInfo, tab: chrome.tabs.Tab) {
     if (!isInteger(tabId) || !isInteger(tab?.windowId)) return;
+    provenance?.updated(tab, _changeInfo);
     route(tab.windowId, {
       kind: ControllerEventKind.TAB_UPDATED,
       tabId,
@@ -418,6 +424,10 @@ export function createWindowControllerRuntime({
 
   return Object.freeze({
     dispose,
+    handleReplaced(addedTabId: number, removedTabId: number) {
+      provenance?.removed(removedTabId);
+      provenance?.removed(addedTabId);
+    },
     bootstrapAllWindows,
     handleActivated,
     handleRemoved,

@@ -1,3 +1,4 @@
+import { createAnchorProvenance } from "./anchor-provenance.js";
 import { createChromeAdapter } from "./chrome-adapter.js";
 import { createWindowControllerRuntime } from "./window-controller-runtime.js";
 import { createWindowControllerSessionStore } from "./window-controller-session.js";
@@ -6,15 +7,16 @@ import { CONSENT_KEY, ONBOARDING_KEY, createConsentGate, hasConsent } from "./co
 const gate = createConsentGate({
   load: async () => (await chrome.storage.local.get(CONSENT_KEY))[CONSENT_KEY],
   start(isActive) {
-    const adapter = createChromeAdapter({ isActive });
+    const provenance = createAnchorProvenance({ isActive });
+    const adapter = createChromeAdapter({ isActive, provenance });
     const sessionStore = createWindowControllerSessionStore({ isActive });
-    const runtime = createWindowControllerRuntime({ adapter, sessionStore });
+    const runtime = createWindowControllerRuntime({ adapter, sessionStore, provenance });
     void runtime.bootstrapAllWindows();
     return {
       runtime,
       stop() {
         runtime.dispose();
-        return sessionStore.drain();
+        return Promise.all([sessionStore.drain(), provenance.drain()]).then(() => undefined);
       },
     };
   },
@@ -32,6 +34,9 @@ chrome.tabs.onUpdated.addListener((tabId, changeInfo, tab) => {
 });
 chrome.tabs.onCreated.addListener((tab) => {
   gate.route((runtime) => runtime.handleCreated(tab));
+});
+chrome.tabs.onReplaced.addListener((addedTabId, removedTabId) => {
+  gate.route((runtime) => runtime.handleReplaced(addedTabId, removedTabId));
 });
 chrome.tabs.onMoved.addListener((tabId, moveInfo) => {
   gate.route((runtime) => runtime.handleMoved(tabId, moveInfo));
