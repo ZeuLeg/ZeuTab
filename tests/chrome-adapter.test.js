@@ -595,6 +595,7 @@ describe("orphan anchor cleanup", () => {
 
   test("keeps windows with other tabs or no anchor", async () => {
     for (const tabs of [
+      [],
       [tab(2, 0), tab(3, 1, { url: "chrome://newtab/" })],
       [tab(1, 0)],
       [tab(3, 0, { url: "chrome://newtab/", pinned: true })],

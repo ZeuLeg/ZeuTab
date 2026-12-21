@@ -13,7 +13,7 @@ For substantial behavior or architecture changes, open an issue first so the nee
 1. Fork the repository and create a branch.
 2. Follow the [development setup](README.md#development).
 3. Add a regression test for behavior changes when reasonably possible.
-4. Run lint, strict TypeScript checks (`npm run typecheck`), unit tests and relevant real-browser tests. Use the release-artifact test when changing packaging or runtime behavior.
+4. Run lint, strict TypeScript checks for both the worker and consent page (`npm run typecheck`), unit tests and relevant real-browser tests. Use the release-artifact test when changing packaging or runtime behavior.
 5. Open a pull request explaining the problem, the change, tests actually run, and any known limitations.
 
 Keep unrelated refactors and dependency updates separate. Review all generated or AI-assisted changes yourself; do not include secrets or personal browser data.

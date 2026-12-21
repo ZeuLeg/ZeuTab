@@ -142,11 +142,12 @@ export function normalizeWindowSnapshot(liveWindow: chrome.windows.Window, expec
 
 export function normalizeWindowBootstrap(liveWindow: chrome.windows.Window, expectedWindowId?: number, classify?: (tab: chrome.tabs.Tab) => AnchorDisposition): WindowBootstrap {
   const snapshot = normalizeWindowSnapshot(liveWindow, expectedWindowId, classify);
-  const activeTabs = liveWindow.tabs!.filter((tab) => tab.active === true);
-  if (activeTabs.length !== 1 || !isInteger(activeTabs[0]?.id)) {
+  const activeTabs = (liveWindow.tabs ?? []).filter((tab) => tab.active === true);
+  const [activeTab] = activeTabs;
+  if (activeTabs.length !== 1 || !isInteger(activeTab?.id)) {
     throw new TypeError("Chrome window bootstrap has no unique active tab");
   }
-  return { activeTabId: activeTabs[0].id, snapshot };
+  return { activeTabId: activeTab.id, snapshot };
 }
 
 function stripMutationValue(result: MutationResult<unknown>, details: { tabId?: number } = {}): AdapterResult<{ attempts: number; tabId?: number }> {
@@ -330,7 +331,7 @@ export function createChromeAdapter(options: AdapterOptions = {}) {
         ...(includeCommitEvidence
           ? {
               committedAnchorIds: new Set(
-                liveWindow.tabs!.filter(isCommittedAnchorTab).map((tab) => tab.id!)
+                (liveWindow.tabs ?? []).filter(isCommittedAnchorTab).map((tab) => tab.id).filter(isInteger)
               ),
             }
           : {}),
@@ -508,16 +509,17 @@ export function createChromeAdapter(options: AdapterOptions = {}) {
           throw new SemanticMutationError(observation.kind);
         }
         const { snapshot } = observation;
+        const [anchor] = snapshot.tabs;
         if (
           snapshot.windowType !== NORMAL_WINDOW_TYPE ||
           snapshot.tabs.length !== 1 ||
-          !snapshot.tabs[0].isAnchor ||
-          snapshot.tabs[0].removable !== true
+          !anchor?.isAnchor ||
+          anchor.removable !== true
         ) {
           return { removed: false };
         }
 
-        const anchorId = snapshot.tabs[0].id;
+        const anchorId = anchor.id;
         await requireDestructiveTargets(windowId, [anchorId]);
         // A newly created background anchor may still be navigating while the
         // final content tab detaches. Wait briefly for committed-page evidence,
@@ -530,12 +532,14 @@ export function createChromeAdapter(options: AdapterOptions = {}) {
           if (finalRead.kind !== MutationOutcomeKind.SUCCESS) {
             throw new SemanticMutationError(finalRead.kind);
           }
+          const [finalAnchor] = finalRead.snapshot.tabs;
           if (
             finalRead.snapshot.windowType !== NORMAL_WINDOW_TYPE ||
             finalRead.snapshot.tabs.length !== 1 ||
-            finalRead.snapshot.tabs[0].id !== anchorId ||
-            !finalRead.snapshot.tabs[0].isAnchor ||
-            finalRead.snapshot.tabs[0].removable !== true ||
+            !finalAnchor ||
+            finalAnchor.id !== anchorId ||
+            !finalAnchor.isAnchor ||
+            finalAnchor.removable !== true ||
             provenance?.isFresh(anchorId) !== true
           ) {
             return { removed: false };

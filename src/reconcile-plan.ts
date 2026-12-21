@@ -54,7 +54,9 @@ export function planReconciliation(snapshot: ReconcileWindowSnapshot): Reconcile
   const orderedTabs = [...snapshot.tabs].sort(compareTabPosition);
   const anchorTabs = orderedTabs.filter((tab) => tab.isAnchor);
 
-  if (anchorTabs.length === 0) {
+  const rightmostAnchor = anchorTabs.at(-1);
+  const rightmostTab = orderedTabs.at(-1);
+  if (!rightmostAnchor || !rightmostTab) {
     return {
       kind: ReconcilePlanKind.CREATE_ANCHOR,
       position: "rightmost",
@@ -65,11 +67,10 @@ export function planReconciliation(snapshot: ReconcileWindowSnapshot): Reconcile
   // rather than a disposable one. The rightmost candidate breaks ties.
   const retained = anchorTabs.filter((tab) => tab.removable !== true);
   const preferred = retained.filter((tab) => tab.preferred === true);
-  const survivor = preferred.at(-1) ?? retained.at(-1) ?? anchorTabs.at(-1)!;
+  const survivor = preferred.at(-1) ?? retained.at(-1) ?? rightmostAnchor;
   const duplicateTabIds = anchorTabs
     .filter((tab) => tab.id !== survivor.id && tab.removable === true)
     .map((tab) => tab.id);
-  const rightmostTab = orderedTabs[orderedTabs.length - 1];
   const mustMoveRight = survivor.index !== rightmostTab.index;
 
   if (duplicateTabIds.length > 0 && mustMoveRight) {

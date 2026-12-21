@@ -67,7 +67,7 @@ npm run test:release-artifact
 
 Set `CHROME_PATH` if Chrome is not available as `google-chrome`. The release-artifact test rebuilds from the current checkout, verifies the exact compiled runtime and source assets, then runs product E2E against the extracted package. CI runs this from the checked-out commit. `npm run package` creates `zeutab.zip`; `npm run build` creates the unpacked extension in `dist/`. Neither generated output is committed.
 
-The production source is strict TypeScript, compiled by `tsc` to native JavaScript modules without a bundler or runtime npm dependencies. Unit tests use Vitest against the compiled modules; real-Chrome tests use the Node.js test runner. Dependabot checks npm and GitHub Actions weekly, and CI rejects known moderate or higher dependency advisories.
+The production source is strict TypeScript, compiled by `tsc` to native JavaScript modules without a bundler or runtime npm dependencies. The service worker and consent page are checked separately against WebWorker and DOM globals; both use the same stricter compiler options. Unit tests use Vitest against the compiled modules; real-Chrome tests use the Node.js test runner. Dependabot checks npm and GitHub Actions weekly, and CI rejects known moderate or higher dependency advisories.
 
 The runtime uses a per-window controller, pure state transitions and reconciliation policy, and a Chrome API adapter. It treats browser state as authoritative and uses session storage only for recovery hints.
 

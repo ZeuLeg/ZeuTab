@@ -13,7 +13,7 @@
     "lint": "eslint src tests e2e scripts",
     "format": "prettier --write \"src/**/*.ts\" \"tests/**/*.js\" \"e2e/**/*.mjs\" \"scripts/**/*.mjs\"",
     "package": "node scripts/package.mjs",
-    "typecheck": "tsc --project tsconfig.type-tests.json",
+    "typecheck": "tsc --project tsconfig.type-tests.json && tsc --project tsconfig.ui-type-tests.json",
     "build": "node scripts/build.mjs",
     "pretest": "npm run build",
     "pretest:e2e": "npm run build",
