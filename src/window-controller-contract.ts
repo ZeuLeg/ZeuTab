@@ -12,6 +12,7 @@ export const ControllerEventKind = Object.freeze({
   COLD_REMOVAL_HINT: "ColdRemovalHint",
   TAB_ACTIVATED: "TabActivated",
   TAB_REMOVED: "TabRemoved",
+  TAB_REPLACED: "TabReplaced",
   TAB_CREATED: "TabCreated",
   TAB_UPDATED: "TabUpdated",
   TAB_MOVED: "TabMoved",
@@ -44,6 +45,7 @@ export type ControllerEvent =
   | { kind: "ColdRemovalHint"; tabId: number; matches: boolean }
   | { kind: "TabActivated"; tabId: number }
   | { kind: "TabRemoved"; tabId: number; isWindowClosing: boolean }
+  | { kind: "TabReplaced"; removedTabId: number; addedTabId: number; observedActive?: true }
   | { kind: "ReconciliationRequested"; reason?: string }
   | FocusCompleted | ReconcileCompleted
   | { kind: "WindowRemoved" };
@@ -79,6 +81,7 @@ type Transition = { state: ControllerState; effects: ControllerEffect[] };
 
 const OUTCOMES = new Set(Object.values(MutationOutcomeKind));
 const STRUCTURAL_EVENTS = new Set<ControllerKind>([
+  ControllerEventKind.TAB_REPLACED,
   ControllerEventKind.TAB_CREATED,
   ControllerEventKind.TAB_UPDATED,
   ControllerEventKind.TAB_MOVED,
@@ -467,6 +470,33 @@ export function reduceWindowController(previousState: ControllerState, event: Co
         );
       }
 
+      maybeStartReconciliation(state, effects);
+      break;
+    }
+
+    case ControllerEventKind.TAB_REPLACED: {
+      noteExternalEvent(state);
+      // Replacement is not a close. Migrate known active identity without
+      // producing an active-close focus intent or trusting the old anchor.
+      const activeChanged = state.activeTabId === event.removedTabId ||
+        (event.observedActive === true && state.activeTabId !== event.addedTabId);
+      if (activeChanged) {
+        state.activeTabId = event.addedTabId;
+        state.activationRevision += 1;
+      }
+      if (state.anchorTabId === event.removedTabId) state.anchorTabId = null;
+      if (activeChanged || state.pendingColdRemoval?.tabId === event.removedTabId) {
+        state.pendingColdRemoval = null;
+      }
+      const affected = (intent: FocusIntent | null) => intent !== null &&
+        (activeChanged || intent.tabId === event.removedTabId ||
+          intent.causeRemovedTabId === event.removedTabId);
+      // No stale focus fallback may be initiated by a replaced identity.
+      // Already-issued Chrome API calls cannot be retracted.
+      if (affected(state.focusOperation)) state.focusOperation = null;
+      if (affected(state.pendingFocusIntent)) state.pendingFocusIntent = null;
+      requestReconciliation(state);
+      maybeStartFocus(state, effects);
       maybeStartReconciliation(state, effects);
       break;
     }

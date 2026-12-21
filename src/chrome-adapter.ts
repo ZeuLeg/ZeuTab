@@ -351,6 +351,7 @@ export function createChromeAdapter(options: AdapterOptions = {}) {
     return outcome(MutationOutcomeKind.SUCCESS, {
       isAnchor: isAnchorTab(result.tab),
       windowId: result.tab.windowId,
+      active: result.tab.active === true,
     });
   }
 

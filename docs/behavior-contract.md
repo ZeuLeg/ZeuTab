@@ -20,6 +20,7 @@ For every normal, non-incognito Chrome window:
 8. Closing the active anchor recreates or selects a replacement anchor and transfers focus to it.
 9. Moving tabs between windows causes both the source and destination windows to converge back to the contract.
 10. Browser startup, extension startup/install, and Manifest V3 service-worker restarts must rebuild sufficient runtime state and reconcile already-open normal windows.
+    A browser-emitted tab identity replacement (`tabs.onReplaced`) is structural, not a user close. Preserve focus, invalidate stale anchor identity, update known active identity and reconcile the live destination. Both replaced IDs are ineligible for destructive freshness.
 11. When a content tab moves out of a verified normal window and only the New Tab anchor remains, ZeuTab removes that orphaned anchor only if it has positive freshness evidence, so Chrome can close the empty source window. An intentionally opened New Tab-only window with no tab-detach event stays open. Moving the anchor itself does not trigger this cleanup.
 
 ## Focus hot path
