@@ -66,6 +66,10 @@ export function createWindowControllerRuntime({
   // A detach can be delivered while Chrome still forbids tab edits during
   // dragging. Complete source-window cleanup only after its matching attach.
   const pendingMovedTabSources = new Map<number, PendingMove>();
+  // Tab IDs are session-unique. Replaced identities cannot produce a second
+  // active-close intent, even if an old notification arrives afterwards.
+  const replacedTabIds = new Set<number>();
+  const pendingReplacementLookups = new Set<number>();
   // Chrome documents window ids as unique for the browser session. Once an
   // onRemoved id is observed, later queued work for that id is stale within
   // this worker lifetime and must not recreate controller/session state.
@@ -236,7 +240,7 @@ export function createWindowControllerRuntime({
   }
 
   function handleActivated(activeInfo: chrome.tabs.OnActivatedInfo) {
-    if (!isInteger(activeInfo?.windowId) || !isInteger(activeInfo?.tabId)) {
+    if (!isInteger(activeInfo?.windowId) || !isInteger(activeInfo?.tabId) || replacedTabIds.has(activeInfo.tabId)) {
       return;
     }
     const routed = route(activeInfo.windowId, {
@@ -254,6 +258,9 @@ export function createWindowControllerRuntime({
   async function handleRemoved(tabId: number, removeInfo: chrome.tabs.OnRemovedInfo) {
     if (!isInteger(tabId) || !isInteger(removeInfo?.windowId)) return;
     provenance?.removed(tabId);
+    pendingMovedTabSources.delete(tabId);
+    pendingReplacementLookups.delete(tabId);
+    if (replacedTabIds.has(tabId)) return;
     const windowId = removeInfo.windowId;
     const record = records.get(windowId) ?? getOrCreateRecord(windowId);
     if (!record) return;
@@ -300,14 +307,88 @@ export function createWindowControllerRuntime({
     }
   }
 
+  function writeReplacementHint(windowId: number, record: WindowRecord, addedTabId: number) {
+    const writeIfCurrent = () => {
+      if (disposed || records.get(windowId) !== record || !record.verified ||
+          record.controller.getState().activeTabId !== addedTabId) return;
+      return sessionStore.writeActiveTabHint(windowId, addedTabId);
+    };
+    // For a warm record, enqueue immediately, ahead of any later removal.
+    // For a cold record, never write a hint until normal-window validation.
+    const write = record.verified
+      ? Promise.resolve(writeIfCurrent())
+      : ensureWindowValidated(windowId, record).then(writeIfCurrent);
+    ignorePromise(write, logger, "ZeuTab session replacement write failed:");
+  }
+
+  function handleReplaced(addedTabId: number, removedTabId: number) {
+    if (disposed || !isInteger(addedTabId) || !isInteger(removedTabId) ||
+        addedTabId < 0 || removedTabId < 0 || addedTabId === removedTabId ||
+        replacedTabIds.has(removedTabId)) return;
+    replacedTabIds.add(removedTabId);
+    provenance?.removed(removedTabId);
+    provenance?.removed(addedTabId);
+    pendingMovedTabSources.delete(removedTabId);
+    pendingMovedTabSources.delete(addedTabId);
+    pendingReplacementLookups.delete(removedTabId);
+
+    const event = { kind: ControllerEventKind.TAB_REPLACED, addedTabId, removedTabId };
+    const routed = new Set<WindowRecord>();
+    // Chrome supplies IDs, not a window. Repair any known references now so
+    // a close of the new active tab immediately afterwards uses its new ID.
+    for (const [windowId, record] of records) {
+      const state = record.controller.getState();
+      if (state.activeTabId !== removedTabId && state.anchorTabId !== removedTabId &&
+          state.pendingColdRemoval?.tabId !== removedTabId &&
+          state.focusOperation?.tabId !== removedTabId &&
+          state.pendingFocusIntent?.tabId !== removedTabId &&
+          state.focusOperation?.causeRemovedTabId !== removedTabId &&
+          state.pendingFocusIntent?.causeRemovedTabId !== removedTabId) continue;
+      route(windowId, event);
+      routed.add(record);
+      if (state.activeTabId === removedTabId) writeReplacementHint(windowId, record, addedTabId);
+    }
+
+    // A replacement may have no cached reference (cold worker, background
+    // tab, or moved tab). Locate the added ID using the live Tabs API. Do not
+    // let the asynchronous observation override an intervening event.
+    const observed = new Map([...records].map(([windowId, record]) => [
+      windowId, { record, revision: record.controller.getState().eventRevision },
+    ]));
+    pendingReplacementLookups.add(addedTabId);
+    ignorePromise((async () => {
+      try {
+        const result = await adapter.readTabAnchorStatus(addedTabId);
+        if (disposed || !pendingReplacementLookups.has(addedTabId) ||
+            replacedTabIds.has(addedTabId) || result.kind !== MutationOutcomeKind.SUCCESS ||
+            !isInteger(result.windowId)) return;
+        const windowId = result.windowId;
+        const current = records.get(windowId);
+        const before = observed.get(windowId);
+        const observationIsCurrent = current
+          ? before?.record === current && before.revision === current.controller.getState().eventRevision
+          : before === undefined;
+        const observedActive = observationIsCurrent && result.active === true;
+        if (current && routed.has(current)) return;
+        const transition = route(windowId, observedActive ? { ...event, observedActive: true } : event);
+        const record = records.get(windowId);
+        if (transition && record && (observedActive || current?.controller.getState().activeTabId === addedTabId)) {
+          writeReplacementHint(windowId, record, addedTabId);
+        }
+      } finally {
+        pendingReplacementLookups.delete(addedTabId);
+      }
+    })(), logger, "ZeuTab replacement lookup failed:");
+  }
+
   function handleCreated(tab: chrome.tabs.Tab) {
-    if (!isInteger(tab?.windowId)) return;
+    if (!isInteger(tab?.windowId) || (isInteger(tab.id) && replacedTabIds.has(tab.id))) return;
     provenance?.created(tab);
     route(tab.windowId, { kind: ControllerEventKind.TAB_CREATED });
   }
 
   function handleUpdated(tabId: number, _changeInfo: chrome.tabs.OnUpdatedInfo, tab: chrome.tabs.Tab) {
-    if (!isInteger(tabId) || !isInteger(tab?.windowId)) return;
+    if (!isInteger(tabId) || !isInteger(tab?.windowId) || replacedTabIds.has(tabId)) return;
     provenance?.updated(tab, _changeInfo);
     route(tab.windowId, {
       kind: ControllerEventKind.TAB_UPDATED,
@@ -316,13 +397,13 @@ export function createWindowControllerRuntime({
     });
   }
 
-  function handleMoved(_tabId: number, moveInfo: chrome.tabs.OnMovedInfo) {
-    if (!isInteger(moveInfo?.windowId)) return;
+  function handleMoved(tabId: number, moveInfo: chrome.tabs.OnMovedInfo) {
+    if (!isInteger(moveInfo?.windowId) || replacedTabIds.has(tabId)) return;
     route(moveInfo.windowId, { kind: ControllerEventKind.TAB_MOVED });
   }
 
   function handleDetached(tabId: number, detachInfo: chrome.tabs.OnDetachedInfo) {
-    if (!isInteger(tabId) || !isInteger(detachInfo?.oldWindowId)) return;
+    if (!isInteger(tabId) || !isInteger(detachInfo?.oldWindowId) || replacedTabIds.has(tabId)) return;
     const windowId = detachInfo.oldWindowId;
     const record = records.get(windowId);
     const detachedWasKnownAnchor =
@@ -348,7 +429,7 @@ export function createWindowControllerRuntime({
   }
 
   function handleAttached(tabId: number, attachInfo: chrome.tabs.OnAttachedInfo) {
-    if (!isInteger(tabId) || !isInteger(attachInfo?.newWindowId)) return;
+    if (!isInteger(tabId) || !isInteger(attachInfo?.newWindowId) || replacedTabIds.has(tabId)) return;
     route(attachInfo.newWindowId, {
       kind: ControllerEventKind.TAB_ATTACHED,
       tabId,
@@ -366,6 +447,7 @@ export function createWindowControllerRuntime({
         // This live check also covers detach events from unseeded windows.
         const moved = await adapter.readTabAnchorStatus(tabId);
         if (
+          replacedTabIds.has(tabId) ||
           moved?.kind !== MutationOutcomeKind.SUCCESS ||
           moved.isAnchor !== false ||
           moved.windowId !== attachInfo.newWindowId ||
@@ -375,13 +457,14 @@ export function createWindowControllerRuntime({
         }
 
         const verified = await ensureWindowValidated(windowId, sourceRecord);
-        if (!verified || records.get(windowId) !== sourceRecord) return;
+        if (!verified || replacedTabIds.has(tabId) || records.get(windowId) !== sourceRecord) return;
 
         // The adapter checks the actual source window (normal + sole anchor)
         // before removing anything. Do not infer emptiness from event history.
         const result = await adapter.removeOrphanedAnchor(windowId);
         if (
           result?.kind === MutationOutcomeKind.TRANSIENT_EXHAUSTED &&
+          !replacedTabIds.has(tabId) &&
           records.get(windowId) === sourceRecord
         ) {
           // One more bounded round for the documented drag-edit restriction;
@@ -419,15 +502,14 @@ export function createWindowControllerRuntime({
     disposed = true;
     for (const [windowId, record] of records) discardRecord(windowId, record);
     pendingMovedTabSources.clear();
+    pendingReplacementLookups.clear();
+    replacedTabIds.clear();
     removedWindowIds.clear();
   }
 
   return Object.freeze({
     dispose,
-    handleReplaced(addedTabId: number, removedTabId: number) {
-      provenance?.removed(removedTabId);
-      provenance?.removed(addedTabId);
-    },
+    handleReplaced,
     bootstrapAllWindows,
     handleActivated,
     handleRemoved,

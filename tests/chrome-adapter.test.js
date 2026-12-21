@@ -708,6 +708,7 @@ describe("moved-tab anchor classification", () => {
       kind: MutationOutcomeKind.SUCCESS,
       isAnchor: true,
       windowId: 20,
+      active: false,
     });
   });
 
@@ -718,12 +719,14 @@ describe("moved-tab anchor classification", () => {
       windowId: 20,
       url: "chrome://newtab/",
       pendingUrl: "https://example.com/",
+      active: true,
     });
     const adapter = createChromeAdapter({ chromeApi });
     await expect(adapter.readTabAnchorStatus(88)).resolves.toEqual({
       kind: MutationOutcomeKind.SUCCESS,
       isAnchor: false,
       windowId: 20,
+      active: true,
     });
   });
 

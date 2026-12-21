@@ -160,6 +160,7 @@ Scenarios include:
 - moved anchor restoration,
 - duplicate anchor cleanup,
 - anchor navigation replacement,
+- synchronous registration of the native `tabs.onReplaced` listener before consent; deterministic runtime tests exercise identity replacement, stale lookup, focus/hint updates, and old-ID notification races. The production browser E2E does not manufacture a native prerender replacement event (Chrome has no public extension API to force this event), so registration and ordinary browser regressions are verified separately from replacement payload handling,
 - browser-level active non-anchor close,
 - browser-level background close,
 - browser-level switch-then-close-old,

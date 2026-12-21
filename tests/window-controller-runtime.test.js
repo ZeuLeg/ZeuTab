@@ -70,6 +70,191 @@ async function flushAsync(turns = 30) {
 }
 
 describe("WindowController production runtime", () => {
+  test("an active tab replacement advances cached identity and recovery hint without stealing focus", async () => {
+    let activeId = 1;
+    const adapter = createAdapter({
+      readNormalWindowBootstraps: vi.fn(async () => success({ windowBootstraps: [bootstrap(10, 1, 3)] })),
+      readWindowSnapshot: vi.fn(async () => success({ snapshot: validSnapshot(activeId, 3) })),
+      readTabAnchorStatus: vi.fn(async () => success({ windowId: 10, isAnchor: false, active: true })),
+    });
+    const sessionStore = createSessionStore();
+    const runtime = createWindowControllerRuntime({ adapter, sessionStore });
+    await runtime.bootstrapAllWindows();
+    await flushAsync();
+    activeId = 5;
+    runtime.handleReplaced(5, 1);
+    expect(runtime.getControllerState(10)?.activeTabId).toBe(5);
+    expect(sessionStore.writeActiveTabHint).toHaveBeenCalledWith(10, 5);
+    await flushAsync();
+    expect(adapter.activateTab).not.toHaveBeenCalled();
+    // A late old-ID notification cannot undo the new identity or act as a close.
+    runtime.handleActivated({ windowId: 10, tabId: 1 });
+    await runtime.handleRemoved(1, { windowId: 10, isWindowClosing: false });
+    expect(runtime.getControllerState(10)?.activeTabId).toBe(5);
+    expect(adapter.activateTab).not.toHaveBeenCalled();
+    await runtime.handleRemoved(5, { windowId: 10, isWindowClosing: false });
+    await flushAsync();
+    expect(adapter.activateTab).toHaveBeenCalledWith(10, 3);
+  });
+
+  test("an anchor replacement invalidates the cached anchor and repairs from live state", async () => {
+    let anchorId = 3;
+    const adapter = createAdapter({
+      readNormalWindowBootstraps: vi.fn(async () => success({ windowBootstraps: [bootstrap(10, 1, 3)] })),
+      readWindowSnapshot: vi.fn(async () => success({ snapshot: validSnapshot(1, anchorId) })),
+      readTabAnchorStatus: vi.fn(async () => success({ windowId: 10, isAnchor: true, active: false })),
+    });
+    const runtime = createWindowControllerRuntime({ adapter, sessionStore: createSessionStore() });
+    await runtime.bootstrapAllWindows();
+    await flushAsync();
+    anchorId = 6;
+    runtime.handleReplaced(6, 3);
+    expect(runtime.getControllerState(10)?.anchorTabId).toBeNull();
+    await flushAsync();
+    expect(runtime.getControllerState(10)?.anchorTabId).toBe(6);
+    expect(runtime.getControllerState(10)?.activeTabId).toBe(1);
+    expect(adapter.activateTab).not.toHaveBeenCalled();
+  });
+
+  test("replacement in an initially unknown window validates it and refreshes an active hint", async () => {
+    const adapter = createAdapter({
+      readTabAnchorStatus: vi.fn(async () => success({ windowId: 10, isAnchor: false, active: true })),
+      readWindowBootstrap: vi.fn(async () => success({ activeTabId: 5, snapshot: validSnapshot(5, 3) })),
+      readWindowSnapshot: vi.fn(async () => success({ snapshot: validSnapshot(5, 3) })),
+    });
+    const sessionStore = createSessionStore();
+    const runtime = createWindowControllerRuntime({ adapter, sessionStore });
+    await runtime.bootstrapAllWindows();
+    runtime.handleReplaced(5, 1);
+    await flushAsync(80);
+    expect(runtime.hasController(10)).toBe(true);
+    expect(runtime.getControllerState(10)?.activeTabId).toBe(5);
+    expect(sessionStore.writeActiveTabHint).toHaveBeenCalledWith(10, 5);
+    expect(adapter.activateTab).not.toHaveBeenCalled();
+  });
+
+  test("a delayed replacement lookup cannot overwrite a newer activation", async () => {
+    const lookup = createDeferred();
+    const adapter = createAdapter({
+      readNormalWindowBootstraps: vi.fn(async () => success({ windowBootstraps: [bootstrap(10, 1, 3)] })),
+      readWindowSnapshot: vi.fn(async () => success({ snapshot: validSnapshot(7, 3) })),
+      readTabAnchorStatus: vi.fn(() => lookup.promise),
+    });
+    const sessionStore = createSessionStore();
+    const runtime = createWindowControllerRuntime({ adapter, sessionStore });
+    await runtime.bootstrapAllWindows();
+    await flushAsync();
+    runtime.handleReplaced(5, 1);
+    runtime.handleActivated({ windowId: 10, tabId: 7 });
+    lookup.resolve(success({ windowId: 10, isAnchor: false, active: true }));
+    await flushAsync(80);
+    expect(runtime.getControllerState(10)?.activeTabId).toBe(7);
+    expect(sessionStore.writeActiveTabHint.mock.calls.at(-1)).toEqual([10, 7]);
+    expect(adapter.activateTab).not.toHaveBeenCalled();
+  });
+
+  test("a delayed lookup for an initially uncached replaced tab cannot override a newer selection", async () => {
+    const lookup = createDeferred();
+    const adapter = createAdapter({
+      readNormalWindowBootstraps: vi.fn(async () => success({ windowBootstraps: [bootstrap(10, 1, 3)] })),
+      readWindowSnapshot: vi.fn(async () => success({ snapshot: validSnapshot(7, 3) })),
+      readTabAnchorStatus: vi.fn(() => lookup.promise),
+    });
+    const sessionStore = createSessionStore();
+    const runtime = createWindowControllerRuntime({ adapter, sessionStore });
+    await runtime.bootstrapAllWindows();
+    await flushAsync();
+    runtime.handleReplaced(5, 2);
+    runtime.handleActivated({ windowId: 10, tabId: 7 });
+    lookup.resolve(success({ windowId: 10, isAnchor: false, active: true }));
+    await flushAsync(80);
+    expect(runtime.getControllerState(10)?.activeTabId).toBe(7);
+    expect(sessionStore.writeActiveTabHint).not.toHaveBeenCalledWith(10, 5);
+    expect(adapter.activateTab).not.toHaveBeenCalled();
+  });
+
+  test("an unknown replacement in a popup cannot trigger mutation or write a hint", async () => {
+    const adapter = createAdapter({
+      readTabAnchorStatus: vi.fn(async () => success({ windowId: 10, isAnchor: false, active: true })),
+      readWindowBootstrap: vi.fn(async () => success({ activeTabId: 5, snapshot: snapshot([tab(5, 0)], "popup") })),
+    });
+    const sessionStore = createSessionStore();
+    const runtime = createWindowControllerRuntime({ adapter, sessionStore });
+    runtime.handleReplaced(5, 1);
+    await flushAsync(80);
+    expect(runtime.hasController(10)).toBe(false);
+    expect(sessionStore.writeActiveTabHint).not.toHaveBeenCalled();
+    expect(adapter.createRightmostAnchor).not.toHaveBeenCalled();
+    expect(adapter.activateTab).not.toHaveBeenCalled();
+  });
+
+  test("a replacement becoming obsolete while its lookup is pending cannot create a controller", async () => {
+    const lookup = createDeferred();
+    const adapter = createAdapter({ readTabAnchorStatus: vi.fn(() => lookup.promise) });
+    const runtime = createWindowControllerRuntime({ adapter, sessionStore: createSessionStore() });
+    runtime.handleReplaced(5, 1);
+    runtime.handleWindowRemoved(10);
+    lookup.resolve(success({ windowId: 10, isAnchor: false, active: true }));
+    await flushAsync(80);
+    expect(runtime.hasController(10)).toBe(false);
+    expect(adapter.createRightmostAnchor).not.toHaveBeenCalled();
+  });
+
+  test("a cold replacement lookup is ignored if its added tab is removed before completion", async () => {
+    const lookup = createDeferred();
+    const adapter = createAdapter({
+      readTabAnchorStatus: vi.fn(() => lookup.promise),
+      readWindowBootstrap: vi.fn(async () => success({ activeTabId: 7, snapshot: validSnapshot(7, 3) })),
+      readWindowSnapshot: vi.fn(async () => success({ snapshot: validSnapshot(7, 3) })),
+    });
+    const sessionStore = createSessionStore();
+    const runtime = createWindowControllerRuntime({ adapter, sessionStore });
+    runtime.handleReplaced(5, 1);
+    await runtime.handleRemoved(5, { windowId: 10, isWindowClosing: false });
+    lookup.resolve(success({ windowId: 10, isAnchor: false, active: true }));
+    await flushAsync(80);
+    expect(runtime.getControllerState(10)?.activeTabId).not.toBe(5);
+    expect(sessionStore.writeActiveTabHint).not.toHaveBeenCalledWith(10, 5);
+    expect(adapter.activateTab).not.toHaveBeenCalled();
+  });
+
+  test("replacement protects both IDs and discards late completion of the first link of a replacement chain", async () => {
+    const lookup = createDeferred();
+    const provenance = { removed: vi.fn() };
+    const adapter = createAdapter({
+      readTabAnchorStatus: vi.fn()
+        .mockReturnValueOnce(lookup.promise)
+        .mockResolvedValueOnce(success({ windowId: 10, isAnchor: false, active: true })),
+      readWindowBootstrap: vi.fn(async () => success({ activeTabId: 6, snapshot: validSnapshot(6, 3) })),
+      readWindowSnapshot: vi.fn(async () => success({ snapshot: validSnapshot(6, 3) })),
+    });
+    const sessionStore = createSessionStore();
+    const runtime = createWindowControllerRuntime({ adapter, sessionStore, provenance });
+    runtime.handleReplaced(5, 1);
+    runtime.handleReplaced(6, 5);
+    await flushAsync(80);
+    lookup.resolve(success({ windowId: 10, isAnchor: false, active: true }));
+    await flushAsync(80);
+    expect(provenance.removed.mock.calls).toEqual([[1], [5], [5], [6]]);
+    expect(runtime.getControllerState(10)?.activeTabId).toBe(6);
+    expect(sessionStore.writeActiveTabHint).not.toHaveBeenCalledWith(10, 5);
+    expect(adapter.activateTab).not.toHaveBeenCalled();
+  });
+
+  test("a replaced tab loses any pending detach cleanup authority", async () => {
+    const adapter = createAdapter({
+      readNormalWindowBootstraps: vi.fn(async () => success({ windowBootstraps: [bootstrap(10, 1, 3), bootstrap(20, 7, 9)] })),
+    });
+    const runtime = createWindowControllerRuntime({ adapter, sessionStore: createSessionStore() });
+    await runtime.bootstrapAllWindows();
+    await flushAsync();
+    runtime.handleDetached(1, { oldWindowId: 10, oldPosition: 0 });
+    runtime.handleReplaced(5, 1);
+    runtime.handleAttached(1, { newWindowId: 20, newPosition: 0 });
+    await flushAsync(80);
+    expect(adapter.removeOrphanedAnchor).not.toHaveBeenCalled();
+  });
+
 
   test("detach of the last content tab asks the adapter to clean the source window", async () => {
     const adapter = createAdapter({

@@ -36,6 +36,20 @@ function readyState({ activeTabId = 1, anchorTabId = 3 } = {}) {
 }
 
 describe("WindowController executable contract", () => {
+  test("replacement is structural, not an active close; stale focus completion cannot start fallback", () => {
+    const state = readyState({ activeTabId: 1, anchorTabId: 3 });
+    const closing = step(state, { kind: ControllerEventKind.TAB_REMOVED, tabId: 1, isWindowClosing: false });
+    const oldFocus = closing.state.focusOperation;
+    expect(oldFocus).not.toBeNull();
+    const replacement = step(closing.state, { kind: ControllerEventKind.TAB_REPLACED, removedTabId: 3, addedTabId: 6 });
+    expect(replacement.state.anchorTabId).toBeNull();
+    expect(replacement.state.focusOperation).toBeNull();
+    expect(focusEffects(replacement)).toEqual([]);
+    const late = step(replacement.state, { kind: ControllerEventKind.FOCUS_COMPLETED, operationId: oldFocus.operationId, outcome: MutationOutcomeKind.TAB_GONE });
+    expect(focusEffects(late)).toEqual([]);
+    expect(late.state.pendingFocusIntent).toBeNull();
+  });
+
   test("active close focuses the known anchor before reconciliation", () => {
     const result = step(readyState(), {
       kind: ControllerEventKind.TAB_REMOVED,

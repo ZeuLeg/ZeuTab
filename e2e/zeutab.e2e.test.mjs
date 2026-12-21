@@ -48,6 +48,8 @@ async function launchChrome() {
       await waitFor(() => page.evaluate('document.querySelector("#enable")?.disabled === false'), "Consent page not ready");
       await sleep(500);
       assert.equal(await browser.evaluateWorker('(async () => (await chrome.storage.local.get("consentVersion")).consentVersion === undefined)()'), true);
+      // MV3 listeners must already be registered before asynchronous consent.
+      assert.equal(await browser.evaluateWorker('chrome.tabs.onReplaced.hasListeners()'), true);
       assert.equal(await browser.evaluateWorker('(async () => (await chrome.tabs.query({})).some(tab => tab.url === "chrome://newtab/" || tab.url === "chrome://new-tab-page/"))()'), false, "No automatic anchor before consent");
       await page.evaluate('document.querySelector("#enable").click()');
       await waitFor(() => page.evaluate('document.querySelector("#disable")?.disabled === false'), "Consent not enabled");
