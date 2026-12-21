@@ -10,11 +10,11 @@ ZeuTab manages **normal, non-incognito Chrome windows** only. The manifest expli
 
 For every normal, non-incognito Chrome window:
 
-1. Exactly one unpinned, ungrouped real Chrome New Tab acts as the **anchor**. Pinned and grouped New Tabs are user-organized content: ZeuTab does not move or remove them as anchors.
+1. Exactly one unpinned, ungrouped real Chrome New Tab outside Split View acts as the **anchor**. Pinned, grouped and Split View New Tabs are user-organized content: ZeuTab does not move or remove them as anchors.
 2. The anchor is always the rightmost tab.
 3. There is one logical anchor. When the user returns to a New Tab through navigation, prefer that tab as the anchor without changing its history. Close only duplicates with positive freshness evidence. If several New Tabs may contain history, keep them all; the active returning tab becomes rightmost. Otherwise prefer a protected candidate, using the rightmost candidate to break ties.
 4. If the anchor is moved away from the right edge, ZeuTab returns it to the far right.
-5. If the anchor navigates away from Chrome's New Tab page, is pinned, or joins a group, it stops being an anchor and ZeuTab creates or selects a replacement.
+5. If the anchor navigates away from Chrome's New Tab page, is pinned, joins a group, or enters a Split View, it stops being an anchor and ZeuTab creates or selects a replacement.
 6. Closing the active tab transfers focus to the anchor as directly as the platform allows.
 7. Closing a background tab must not steal focus.
 8. Closing the active anchor recreates or selects a replacement anchor and transfers focus to it.
@@ -41,7 +41,7 @@ Runtime in-memory state may be used for low-latency decisions when it is known t
 
 ## Failure behavior
 
-Duplicate and orphan-anchor cleanup must preserve tabs when the currently committed page cannot be confirmed as an eligible (unpinned, ungrouped) New Tab. A current New Tab URL is not proof of an empty history. Chrome exposes no read-only per-tab back/forward history query to this extension. ZeuTab records positively observed new births and its own anchor creation using numeric IDs only in the currently active runtime’s memory; any observed non-New-Tab navigation or user organization invalidates freshness. A worker restart or consent reactivation discards this evidence. No session-storage value can authorize a removal, even if a previous invalidation or consent cleanup failed. Unknown, restored, and potentially history-bearing tabs are protected, so extra New Tabs or orphan windows may remain open after a restart. Duplicate cleanup must also preserve a live confirmed survivor. If removal eligibility is uncertain, prefer leaving tabs open to closing user content.
+Duplicate and orphan-anchor cleanup must preserve tabs when the currently committed page cannot be confirmed as an eligible (unpinned, ungrouped, outside Split View) New Tab. A current New Tab URL is not proof of an empty history. Chrome exposes no read-only per-tab back/forward history query to this extension. ZeuTab records positively observed new births and its own anchor creation using numeric IDs only in the currently active runtime’s memory; any observed non-New-Tab navigation or user organization invalidates freshness, even if the tab later leaves that organization. On Chrome 140+, Split View membership is checked through optional tab metadata; its absence on older Chrome does not make an ordinary New Tab ineligible. A worker restart or consent reactivation discards this evidence. No session-storage value can authorize a removal, even if a previous invalidation or consent cleanup failed. Unknown, restored, and potentially history-bearing tabs are protected, so extra New Tabs or orphan windows may remain open after a restart. Duplicate cleanup must also preserve a live confirmed survivor. If removal eligibility is uncertain, prefer leaving tabs open to closing user content.
 
 Transient browser mutation failures must not be silently interpreted as success. If Chrome temporarily rejects a tab edit (for example while the user is dragging a tab), ZeuTab must either retry within a bounded policy or schedule bounded reconciliation so the window can converge later.
 

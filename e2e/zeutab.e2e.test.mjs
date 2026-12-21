@@ -78,7 +78,7 @@ async function launchChrome() {
 }
 
 function isAnchor(tab) {
-  if (tab.pinned || tab.groupId !== -1) return false;
+  if (tab.pinned || tab.groupId !== -1 || (typeof tab.splitViewId === "number" && tab.splitViewId !== -1)) return false;
   if (tab.pendingUrl && !NEW_TAB_URLS.has(tab.pendingUrl)) return false;
   return NEW_TAB_URLS.has(tab.url) || NEW_TAB_URLS.has(tab.pendingUrl);
 }
@@ -95,6 +95,7 @@ async function queryTabs(driver, query = {}) {
       active: tab.active,
       pinned: tab.pinned,
       groupId: tab.groupId,
+      splitViewId: tab.splitViewId,
     }));
   `);
 }
@@ -429,6 +430,53 @@ test("ZeuTab behavior contract in real Chrome", { timeout: 150000 }, async (t) =
     await waitForInvariant(driver, startupWindowId);
   });
 
+  await t.test("preserves native New Tabs inside a real Split View and after unsplitting", async (subtest) => {
+    const support = await driver.evaluate(`
+      return {
+        major: Number(/Chrome\\/(\\d+)/.exec(navigator.userAgent)?.[1]),
+        canUnsplit: typeof chrome.tabs.unsplit === "function",
+        canCreateSplit: typeof chrome.tabs.createSplit === "function",
+      };
+    `);
+    assert.ok(Number.isInteger(support.major), "Could not determine Chrome milestone");
+    // Metadata exists starting at 140, but automated split creation starts at 155.
+    if (support.major < 155) {
+      subtest.skip(`Chrome ${support.major} has no Split View creation API`);
+      return;
+    }
+    assert.ok(support.canCreateSplit && support.canUnsplit, "Chrome 155+ must expose native Split View APIs");
+    const before = await waitForInvariant(driver, startupWindowId);
+    const anchor = before.tabs.find(isAnchor);
+    const contentId = await driver.evaluate(`
+      const tab = await chrome.tabs.create({
+        windowId: ${startupWindowId},
+        index: ${anchor.index},
+        url: "about:blank",
+        active: false
+      });
+      return tab.id;
+    `);
+    const ready = await waitForInvariant(driver, startupWindowId);
+    const content = ready.tabs.find(tab => tab.id === contentId);
+    assert.equal(ready.tabs.find(isAnchor).id, anchor.id);
+    assert.equal(content.index, ready.tabs.find(isAnchor).index - 1);
+    const splitViewId = await driver.evaluate(`
+      return chrome.tabs.createSplit([${contentId}, ${anchor.id}]);
+    `);
+    assert.ok(Number.isInteger(splitViewId) && splitViewId !== -1);
+    const after = await waitForInvariant(driver, startupWindowId);
+    assert.equal(after.tabs.find(tab => tab.id === anchor.id)?.splitViewId, splitViewId);
+    assert.equal(after.tabs.find(tab => tab.id === contentId)?.splitViewId, splitViewId);
+    assert.notEqual(after.tabs.find(isAnchor).id, anchor.id);
+    await driver.evaluate(`await chrome.tabs.unsplit(${splitViewId}); return true;`);
+    // The original user-organized tab is the protected survivor, not disposable.
+    const unsplit = await waitForInvariant(driver, startupWindowId);
+    assert.equal(unsplit.tabs.find(isAnchor).id, anchor.id);
+    assert.equal(unsplit.tabs.find(tab => tab.id === contentId)?.splitViewId, -1);
+    await driver.evaluate(`await chrome.tabs.remove(${contentId}); return true;`);
+    await waitForInvariant(driver, startupWindowId);
+  });
+
   await t.test("disallows incognito access and leaves an isolated private context alone", async () => {
     assert.deepEqual(
       await driver.evaluate(`
@@ -527,7 +575,7 @@ test("ZeuTab behavior contract in real Chrome", { timeout: 150000 }, async (t) =
     }, "Explicit New Tab entry did not become anchor");
     const target = await waitFor(async () => {
       const pages = await getTargets(browser.port);
-      // Exactly one unpinned/ungrouped New Tab exists at this point.
+      // Exactly one unpinned/ungrouped/unsplit New Tab exists at this point.
       return pages.find(page => page.type === "page" && NEW_TAB_URLS.has(page.url));
     }, "New Tab target missing");
     const connection = await CdpConnection.connect(target.webSocketDebuggerUrl);

@@ -425,6 +425,7 @@ describe("Chrome adapter mutations", () => {
   test.each([
     { pinned: true },
     { groupId: 0 },
+    { splitViewId: 0 },
     { pendingUrl: "https://example.com/" },
   ])("does not move a stale anchor with %j", async (change) => {
     const chromeApi = setupChrome();
@@ -437,11 +438,11 @@ describe("Chrome adapter mutations", () => {
     expect(chromeApi.tabs.move).not.toHaveBeenCalled();
   });
 
-  test("revalidates anchor eligibility on each move retry", async () => {
+  test.each([{ pinned: true }, { splitViewId: 0 }])("revalidates anchor eligibility on each move retry: %j", async (change) => {
     const chromeApi = setupChrome();
     chromeApi.tabs.get
       .mockResolvedValueOnce(tab(1, 0, { url: "chrome://newtab/" }))
-      .mockResolvedValueOnce(tab(1, 0, { url: "chrome://newtab/", pinned: true }));
+      .mockResolvedValueOnce(tab(1, 0, { url: "chrome://newtab/", ...change }));
     chromeApi.tabs.move.mockRejectedValueOnce(transientError());
     const adapter = createChromeAdapter({ chromeApi, sleep: async () => {} });
     await expect(adapter.moveTabRight(10, 1)).resolves.toEqual({
@@ -472,6 +473,7 @@ describe("Chrome adapter mutations", () => {
   test.each([
     ["a pinned New Tab", { url: "chrome://newtab/", pinned: true }],
     ["a grouped New Tab", { url: "chrome://newtab/", groupId: 0 }],
+    ["a New Tab in Split View", { url: "chrome://newtab/", splitViewId: 0 }],
     ["ordinary content", { url: "https://example.com/" }],
     ["a pending navigation away", { url: "chrome://newtab/", pendingUrl: "https://example.com/" }],
     ["a content tab navigating to New Tab", { url: "https://example.com/", pendingUrl: "chrome://newtab/" }],
@@ -597,6 +599,7 @@ describe("orphan anchor cleanup", () => {
       [tab(1, 0)],
       [tab(3, 0, { url: "chrome://newtab/", pinned: true })],
       [tab(3, 0, { url: "chrome://newtab/", groupId: 0 })],
+      [tab(3, 0, { url: "chrome://newtab/", splitViewId: 0 })],
       [tab(3, 0, { url: "chrome://newtab/" }), tab(4, 1, { url: "chrome://newtab/" })],
     ]) {
       const chromeApi = setupChrome({ tabs });

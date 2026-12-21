@@ -4,11 +4,11 @@ Hedef: mevcut özel (Private) ZeuTab mağaza kaydını, aynı eklenti kimliği k
 
 ## Tek amaç ve izinler
 
-ZeuTab, normal ve gizli olmayan Chrome pencerelerinde en sağda bir sabitlenmemiş, gruplandırılmamış gerçek Yeni Sekme sayfasını hazır tutar. Yalnızca yeni oluşturulduğuna dair kanıt bulunan fazladan uygun Yeni Sekmeleri kapatır, geçmişi olabilecek veya sabitlenmiş/gruplanmış sekmeleri korur ve aktif sekme kapandığında odağı anchor'a yönlendirir.
+ZeuTab, normal ve gizli olmayan Chrome pencerelerinde en sağda bir sabitlenmemiş, gruplandırılmamış ve Bölünmüş Görünüm dışında kalan gerçek Yeni Sekme sayfasını hazır tutar. Yalnızca yeni oluşturulduğuna dair kanıt bulunan fazladan uygun Yeni Sekmeleri kapatır, geçmişi olabilecek veya sabitlenmiş, gruplanmış veya Bölünmüş Görünüm içindeki sekmeleri korur ve aktif sekme kapandığında odağı anchor'a yönlendirir.
 
 | İzin | Gerekçe |
 | --- | --- |
-| `tabs` | Var olan sekmelerde `url` ve `pendingUrl` alanlarından Chrome'un gerçek Yeni Sekme sayfasını belirlemek; sekme/pencere kimliği, konum, aktiflik, pin ve grup durumuyla güvenli biçimde yönetmek. |
+| `tabs` | Var olan sekmelerde `url` ve `pendingUrl` alanlarından Chrome'un gerçek Yeni Sekme sayfasını belirlemek; sekme/pencere kimliği, konum, aktiflik, pin, grup ve Bölünmüş Görünüm durumuyla güvenli biçimde yönetmek. |
 | `storage` | `chrome.storage.local`: onay sürümü ve başlangıç ekranının gösterilme durumu. `chrome.storage.session`: pencere başına son bilinen aktif sekmenin sayısal kimliğini, MV3 service worker yeniden başladığında kurtarma ipucu olarak tutmak. Kullanılmamış Yeni Sekme kanıtları yalnızca çalışan worker belleğinde tutulur; depolamadan geri yüklenmez. |
 
 `tabs` izni daha geniş tab metadata erişimi sağlar, fakat ZeuTab başlık ve favicon URL'sini kullanmaz. Tek bir geçici aktif sekmeye izin veren `activeTab`, otomatik çok pencereli çalışma için yeterli değildir. Host permissions, `history`, `cookies`, `scripting`, `tabGroups` ve içerik betikleri yoktur. Eklenti gizli modda etkinleştirilemez.
@@ -24,7 +24,7 @@ ZeuTab, normal ve gizli olmayan Chrome pencerelerinde en sağda bir sabitlenmemi
 
 ### Privacy practices — taslak İngilizce metinler
 
-**Single purpose:** Keep one native, unpinned and ungrouped Chrome New Tab ready at the far right of each regular window, and manage its position and focus when tabs change or close.
+**Single purpose:** Keep one native, unpinned and ungrouped Chrome New Tab outside Split View ready at the far right of each regular window, and manage its position and focus when tabs change or close.
 
 **tabs:** Required to inspect tab URLs and pending URLs locally to identify native New Tabs, distinguish user-organized tabs, and keep the anchor positioned and focused correctly across regular windows. No tab URLs or browsing activity are sent off-device or retained as browsing history.
 

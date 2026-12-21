@@ -12,19 +12,25 @@ export function isNewTabUrl(url: string | undefined) {
   return Boolean(url && NEW_TAB_URLS.has(url));
 }
 
-type AnchorCandidate = Pick<chrome.tabs.Tab, "url" | "pendingUrl" | "pinned" | "groupId">;
+type UserOrganization = Pick<chrome.tabs.Tab, "pinned" | "groupId" | "splitViewId">;
+type AnchorCandidate = UserOrganization & Pick<chrome.tabs.Tab, "url" | "pendingUrl">;
 
-// Pinned and grouped tabs reflect an explicit user organization choice.
-// Never treat them as disposable anchors, even if they show Chrome's New Tab.
-// Chrome's TAB_GROUP_ID_NONE is -1; use the Tab metadata directly so no
-// tabGroups permission is necessary.
+// User organization takes precedence over the New Tab URL.
+// Both Chrome's group and split-view "none" IDs are -1. splitViewId is
+// optional (Chrome 140+), so older supported versions need no newer API.
+export function isUserOrganizedTab(tab: UserOrganization) {
+  return tab.pinned ||
+    (typeof tab.groupId === "number" && tab.groupId !== -1) ||
+    (typeof tab.splitViewId === "number" && tab.splitViewId !== -1);
+}
+
 // A tab is an "anchor" while it shows (or is loading) Chrome's New Tab page.
 // Chrome may expose the public chrome://newtab/ alias or its internal
 // chrome://new-tab-page/ URL depending on browser/version/state.
 // A non-New-Tab pendingUrl means the tab is committing a navigation away,
 // so it no longer counts until that navigation is cancelled.
 export function isAnchorTab(tab: AnchorCandidate) {
-  if (tab.pinned || (typeof tab.groupId === "number" && tab.groupId !== -1)) {
+  if (isUserOrganizedTab(tab)) {
     return false;
   }
 
