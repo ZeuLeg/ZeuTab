@@ -129,6 +129,14 @@ try {
   }
 
   const manifest = JSON.parse(await readFile(path.join(extractRoot, "manifest.json"), "utf8"));
+  const packageMetadata = JSON.parse(await readFile(path.join(repoRoot, "package.json"), "utf8"));
+  const lockMetadata = JSON.parse(await readFile(path.join(repoRoot, "package-lock.json"), "utf8"));
+  assert.match(manifest.version, /^(0|[1-9]\d*)(\.(0|[1-9]\d*)){1,3}$/u);
+  assert.ok(manifest.version.split(".").every(part => Number(part) <= 65535), "manifest version components must fit Chrome's limit");
+  assert.ok(manifest.version.split(".").some(part => Number(part) !== 0), "Chrome version cannot be all zero");
+  assert.equal(manifest.version, packageMetadata.version, "package.json and packaged manifest versions must match");
+  assert.equal(manifest.version, lockMetadata.version, "lockfile version must match");
+  assert.equal(manifest.version, lockMetadata.packages?.[""]?.version, "root lockfile package version must match");
   assert.equal(manifest.manifest_version, 3);
   assert.equal(manifest.incognito, "not_allowed", "incognito access must be explicitly prohibited");
   assert.match(manifest.minimum_chrome_version, /^[1-9]\d*$/u);

@@ -1,8 +1,8 @@
 {
   "name": "zeutab",
-  "version": "1.1.2",
+  "version": "1.2.0",
   "private": true,
-  "description": "Keeps a new tab always anchored at the right of every window.",
+  "description": "Keeps a native New Tab ready at the far right of regular Chrome windows.",
   "scripts": {
     "test": "vitest run",
     "test:e2e": "node --test --test-reporter=spec --test-force-exit e2e/*.test.mjs",
