@@ -180,6 +180,86 @@ test("ZeuTab behavior contract in real Chrome", { timeout: 150000 }, async (t) =
     assert.equal(window.tabs.filter(isAnchor).length, 1);
   });
 
+  await t.test("real page-title updates in a settled window cause no populated window reads", async () => {
+    // Use an isolated synthetic page/window. Count actual Chrome API calls
+    // inside the test-loaded production worker, not elapsed wall-clock time.
+    const url = historyUrl("metadata-performance");
+    const fixture = await driver.evaluate(`
+      const win = await chrome.windows.create({ url: ${JSON.stringify(url)}, focused: false });
+      return { windowId: win.id, tabId: win.tabs[0].id };
+    `);
+    let page;
+    try {
+      await waitForInvariant(driver, fixture.windowId);
+      await waitFor(() => driver.evaluate(`
+        const tab = await chrome.tabs.get(${fixture.tabId});
+        return tab.status === "complete" && tab.url === ${JSON.stringify(url)};
+      `), "Synthetic metadata page did not finish loading");
+      const target = await waitFor(async () =>
+        (await getTargets(browser.port)).find(candidate => candidate.type === "page" && candidate.url === url),
+      "Synthetic metadata target missing");
+      page = await CdpConnection.connect(target.webSocketDebuggerUrl);
+      await driver.evaluate(`
+        const windowId = ${fixture.windowId};
+        const tabId = ${fixture.tabId};
+        const owner = chrome.windows;
+        const original = owner.get;
+        let reads = 0;
+        let titleEvents = 0;
+        const wrapper = function(...args) {
+          if (args[0] === windowId && args[1]?.populate === true) reads++;
+          return Reflect.apply(original, owner, args);
+        };
+        owner.get = wrapper;
+        if (owner.get !== wrapper) throw new Error("Could not install test-only Chrome API counter");
+        const listener = (id, change) => {
+          if (id === tabId && Object.keys(change).length === 1 && typeof change.title === "string") titleEvents++;
+        };
+        chrome.tabs.onUpdated.addListener(listener);
+        globalThis.__zeutabMetadataProbe = {
+          read: () => ({ reads, titleEvents }),
+          reset: () => { reads = 0; titleEvents = 0; },
+          stop: () => { chrome.tabs.onUpdated.removeListener(listener); owner.get = original; },
+        };
+        // Positive control: verify the wrapper actually increments.
+        await owner.get(windowId, { populate: true });
+        return true;
+      `);
+      assert.ok((await driver.evaluate("return globalThis.__zeutabMetadataProbe.read();")).reads >= 1);
+      // Wait for initial structural/metadata activity to settle before reset.
+      // The two samples are test-only; they do not call a tab mutation.
+      await waitFor(async () => {
+        const first = await driver.evaluate("return globalThis.__zeutabMetadataProbe.read();");
+        await sleep(250);
+        const second = await driver.evaluate("return globalThis.__zeutabMetadataProbe.read();");
+        return first.reads === second.reads;
+      }, "Fixture window never settled");
+      await driver.evaluate("globalThis.__zeutabMetadataProbe.reset(); return true;");
+      for (let index = 1; index <= 10; index++) {
+        await page.evaluate(`document.title = "ZeuTab benchmark ${index}"; true;`);
+        await waitFor(() => driver.evaluate(`
+          return globalThis.__zeutabMetadataProbe.read().titleEvents >= ${index};
+        `), `Chrome did not emit title-only update ${index}`);
+        await sleep(35);
+      }
+      await sleep(150);
+      const measurement = await driver.evaluate("return globalThis.__zeutabMetadataProbe.read();");
+      console.log("ZEUTAB_REAL_METADATA_BENCHMARK", JSON.stringify(measurement));
+      assert.equal(measurement.titleEvents, 10);
+      assert.equal(measurement.reads, 0, "Title updates must not read an already-settled window");
+      await waitForInvariant(driver, fixture.windowId);
+    } finally {
+      page?.close();
+      await driver.evaluate(`
+        globalThis.__zeutabMetadataProbe?.stop();
+        delete globalThis.__zeutabMetadataProbe;
+        await chrome.windows.remove(${fixture.windowId});
+        return true;
+      `);
+    }
+    await waitForInvariant(driver, startupWindowId);
+  });
+
   await t.test("moves the anchor back when it is moved left", async () => {
     const before = await waitForInvariant(driver, startupWindowId);
     const anchor = before.tabs.filter(isAnchor)[0];
