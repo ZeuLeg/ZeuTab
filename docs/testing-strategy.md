@@ -157,6 +157,7 @@ CDP reference for the test-only control mechanism: <https://chromedevtools.githu
 Scenarios include:
 
 - startup convergence,
+- native title-only updates in a settled window, counting populated window reads in the production worker with a positive instrumentation control,
 - moved anchor restoration,
 - duplicate anchor cleanup,
 - anchor navigation replacement,
@@ -170,6 +171,8 @@ Scenarios include:
 - manifest-enforced incognito exclusion and isolation of a synthetic private browser context.
 
 The close tests intentionally use CDP browser-target close where event ordering is part of the behavior under test.
+
+The deterministic metadata workload uses the production runtime and Chrome adapter with a mocked Chrome API: 100 isolated metadata events against a settled 51-tab window. Before the optimization it required 100 populated window reads (5,100 returned tab records); the regression gate requires zero populated reads and no browser mutations. Separate tests retain reconciliation for structural, mixed, unknown, fresh, anchor and unverified-window events. The native Chrome gate requires ten title-only events and zero populated reads. These are API-work counts, not elapsed-time, CPU, memory or battery measurements.
 
 ### 10. Packaged release-artifact qualification
 

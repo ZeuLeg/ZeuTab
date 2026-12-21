@@ -34,6 +34,8 @@ When the extension already has trustworthy in-memory knowledge of the active tab
 
 The focus handoff is latency-sensitive. Structural reconciliation follows separately.
 
+A settled, verified window with a known anchor need not reconcile isolated title, favicon, audio, mute or auto-discardable metadata changes on a known ordinary content tab. Freshness evidence is still observed before this optimization. Navigation, anchor eligibility, unknown or combined structural changes, and pending repair/focus work remain on the normal event path.
+
 ## State authority
 
 The authoritative source for the actual browser state is Chrome itself.

@@ -1,4 +1,4 @@
-import { isAnchorTab } from "./anchor.js";
+import { isAnchorTab, isNewTabUrl } from "./anchor.js";
 import type { AnchorProvenance } from "./anchor-provenance.js";
 import { NORMAL_WINDOW_TYPE, isInteger } from "./constants.js";
 import type { ChromeAdapter, WindowBootstrap } from "./chrome-adapter.js";
@@ -31,6 +31,17 @@ interface PendingMove { windowId: number; sourceRecord: WindowRecord }
 // Browser/adapter errors may contain unexpected user-controlled details.
 // Keep diagnostics local and log only the operation and a fixed failure label.
 const REJECTED_OPERATION = "operation rejected";
+
+// An allowlist, not a denylist: unfamiliar or mixed Chrome update payloads
+// still reconcile. These fields do not change tab placement or navigation.
+const NON_STRUCTURAL_UPDATE_KEYS = new Set([
+  "title", "favIconUrl", "audible", "mutedInfo", "autoDiscardable",
+]);
+
+function isMetadataOnlyUpdate(changeInfo: chrome.tabs.OnUpdatedInfo) {
+  const keys = Object.keys(changeInfo);
+  return keys.length > 0 && keys.every(key => NON_STRUCTURAL_UPDATE_KEYS.has(key));
+}
 
 function ignorePromise(promise: Promise<unknown>, logger: Logger, message: string) {
   void promise.catch(() => logger.warn(message, REJECTED_OPERATION));
@@ -387,9 +398,28 @@ export function createWindowControllerRuntime({
     route(tab.windowId, { kind: ControllerEventKind.TAB_CREATED });
   }
 
-  function handleUpdated(tabId: number, _changeInfo: chrome.tabs.OnUpdatedInfo, tab: chrome.tabs.Tab) {
+  function handleUpdated(tabId: number, changeInfo: chrome.tabs.OnUpdatedInfo, tab: chrome.tabs.Tab) {
     if (!isInteger(tabId) || !isInteger(tab?.windowId) || replacedTabIds.has(tabId)) return;
-    provenance?.updated(tab, _changeInfo);
+    const wasFresh = provenance?.isFresh(tabId) === true;
+    // Observe every event before filtering; pending navigation or organization
+    // may invalidate freshness even when the changeInfo keys look harmless.
+    provenance?.updated(tab, changeInfo);
+
+    if (!wasFresh && isMetadataOnlyUpdate(changeInfo) && tab.url &&
+        !isNewTabUrl(tab.url) && !isNewTabUrl(tab.pendingUrl)) {
+      const record = records.get(tab.windowId);
+      if (record?.verified) {
+        const state = record.controller.getState();
+        if (state.phase === ControllerPhase.READY &&
+            isInteger(state.anchorTabId) && state.anchorTabId !== tabId &&
+            !state.reconciliation.operation && !state.reconciliation.requested &&
+            !state.focusOperation && !state.pendingFocusIntent && !state.pendingColdRemoval) {
+          // Only skip ordinary content metadata in an already-settled window.
+          // No debounce/delay is added to any structural or focus event.
+          return;
+        }
+      }
+    }
     route(tab.windowId, {
       kind: ControllerEventKind.TAB_UPDATED,
       tabId,
