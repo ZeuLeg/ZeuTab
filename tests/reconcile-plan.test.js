@@ -82,6 +82,13 @@ describe("planReconciliation", () => {
     expect(first.kind).toBe(ReconcilePlanKind.NO_OP);
   });
 
+  test("creates an anchor when the validated window snapshot has no tabs", () => {
+    expect(planReconciliation(snapshot([]))).toEqual({
+      kind: ReconcilePlanKind.CREATE_ANCHOR,
+      position: "rightmost",
+    });
+  });
+
   test("creates exactly one rightmost anchor intent when no anchor exists", () => {
     expect(planReconciliation(snapshot([tab(1, 0), tab(2, 1)]))).toEqual({
       kind: ReconcilePlanKind.CREATE_ANCHOR,

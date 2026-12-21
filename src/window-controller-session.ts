@@ -15,6 +15,7 @@ export function createWindowControllerSessionStore({
     throw new TypeError("WindowController session store requires storage.session");
   }
 
+  const storage = storageSession;
   const chains = new Map<number, Promise<unknown>>();
 
   async function withConsent<T>(operation: () => Promise<T>): Promise<T> {
@@ -38,7 +39,7 @@ export function createWindowControllerSessionStore({
   function readActiveTabHint(windowId: number) {
     return enqueue(windowId, async () => {
       const key = windowStateKey(windowId);
-      const stored = await withConsent(() => storageSession!.get(key));
+      const stored = await withConsent(() => storage.get(key));
       const activeTabId: unknown = (stored?.[key] as { activeTabId?: unknown } | undefined)?.activeTabId;
       return isInteger(activeTabId) ? activeTabId : null;
     });
@@ -48,23 +49,23 @@ export function createWindowControllerSessionStore({
     if (!isInteger(activeTabId)) return Promise.resolve();
     return enqueue(windowId, async () => {
       const key = windowStateKey(windowId);
-      const stored = await withConsent(() => storageSession!.get(key));
+      const stored = await withConsent(() => storage.get(key));
       if (isInteger((stored?.[key] as { activeTabId?: unknown } | undefined)?.activeTabId)) return;
-      await withConsent(() => storageSession!.set({ [key]: { activeTabId } }));
+      await withConsent(() => storage.set({ [key]: { activeTabId } }));
     });
   }
 
   function writeActiveTabHint(windowId: number, activeTabId: number | null) {
     if (!isInteger(activeTabId)) return Promise.resolve();
     return enqueue(windowId, () =>
-      storageSession!.set({
+      storage.set({
         [windowStateKey(windowId)]: { activeTabId },
       })
     );
   }
 
   function clearWindow(windowId: number) {
-    return enqueue(windowId, () => storageSession!.remove(windowStateKey(windowId)));
+    return enqueue(windowId, () => storage.remove(windowStateKey(windowId)));
   }
 
   return Object.freeze({

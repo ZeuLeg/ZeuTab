@@ -210,12 +210,12 @@ Current CI includes:
 - icon/package asset check,
 - ESLint,
 - strict TypeScript checking (including compile-time contract checks),
-- full Jest suite,
+- full Vitest suite,
 - real-Chrome event characterization,
 - built-tree real-Chrome product E2E,
 - packaged release-artifact validation and real-Chrome product E2E from the isolated extracted release root.
 
-Production TypeScript is checked in strict mode. The unit suite imports the emitted JavaScript, preserving runtime regression coverage. A repo-wide Prettier gate remains a separate decision.
+Production TypeScript is checked in strict mode, with additional checks for unchecked indexed access, exact optional properties, return paths, switch fallthrough, overrides, index-signature access, and unused declarations/parameters. ESLint rejects explicit `any` and non-null assertions in project TypeScript. The worker project (`tsconfig.json`) exposes WebWorker globals only; the consent-page project (`tsconfig.ui.json`) exposes DOM globals only. Shared modules are compiled with the same language and strictness settings. Separate no-emit type tests check these boundaries, including errors that must remain errors. `skipLibCheck` stays enabled for third-party declaration files; production source and type tests are still checked. The unit suite imports the emitted JavaScript, preserving runtime regression coverage. A repo-wide Prettier gate remains a separate decision.
 
 ## Regression policy
 
@@ -242,7 +242,7 @@ For the Issue #27 cleanup, the surviving suite must continue to protect at minim
 The cleanup is not ready for review until all of the following are actually executed and green on the final head:
 
 - `npm run lint`,
-- full Jest suite, including all surviving controller/runtime/adversarial/bootstrap/session coverage,
+- full Vitest suite, including all surviving controller/runtime/adversarial/bootstrap/session coverage,
 - full warm + cold-wake real-Chrome characterization via `npm run test:event-model`,
 - production product E2E via `npm run test:product-e2e`,
 - GitHub Actions CI.

@@ -4,5 +4,6 @@
     "rootDir": ".",
     "noEmit": true
   },
-  "include": ["src/**/*.ts", "tests/types/**/*.ts"]
+  "include": ["src/**/*.ts", "tests/types/**/*.ts"],
+  "exclude": ["src/consent-page.ts", "tests/types/ui-environment.ts"]
 }

@@ -1,17 +1,25 @@
-/// <reference lib="dom" />
-
 import { CONSENT_KEY, CONSENT_VERSION, hasConsent } from "./consent.js";
 
 const message = (key: string) => chrome.i18n.getMessage(key);
 document.documentElement.lang = chrome.i18n.getUILanguage();
 document.querySelectorAll<HTMLElement>("[data-message]").forEach((element) => {
-  element.textContent = message(element.dataset.message!);
+  const key = element.dataset["message"];
+  if (key) element.textContent = message(key);
 });
 
-const enable = document.querySelector<HTMLButtonElement>("#enable")!;
-const disable = document.querySelector<HTMLButtonElement>("#disable")!;
-const status = document.querySelector<HTMLElement>("#status")!;
-const error = document.querySelector<HTMLElement>("#error")!;
+// If required markup is missing, fail before wiring consent controls.
+function requireElement<T extends HTMLElement>(id: string, type: new () => T): T {
+  const element = document.getElementById(id);
+  if (!(element instanceof type)) {
+    throw new Error(`Missing or invalid consent element: ${id}`);
+  }
+  return element;
+}
+
+const enable = requireElement("enable", HTMLButtonElement);
+const disable = requireElement("disable", HTMLButtonElement);
+const status = requireElement("status", HTMLElement);
+const error = requireElement("error", HTMLElement);
 let busy = true;
 let granted = false;
 let revision = 0;

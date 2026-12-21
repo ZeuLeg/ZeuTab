@@ -24,7 +24,7 @@ ZeuTab masaüstü Google Chrome 115 ve üzerini hedefler. Güvenlik için Chrome
 4. **Paketlenmemiş öğe yükle** düğmesini kullanarak oluşturulan `dist/` klasörünü seçin.
 5. Başlangıç ekranındaki açıklamayı okuyun ve sekme yönetimini istiyorsanız **ZeuTab’ı etkinleştir** seçeneğini kullanın. Eklenti simgesi de bu ayarları açar.
 
-Node.js ve npm yalnızca TypeScript kaynak kodunu derlemek için gerekir; oluşturulan eklenti Chrome'da doğrudan çalışır. Bu yöntemle yüklenen eklentiyi elle güncellemeniz gerekir. ZeuTab ayarlarından onayınızı geri çekebilirsiniz. Tarayıcı düzeyindeki izni kaldırmak için Chrome uzantılar sayfasından uzantıyı devre dışı bırakın veya kaldırın.
+Service worker ve onay sayfası sırasıyla WebWorker ve DOM ortamlarına yönelik ayrı, sıkı TypeScript kontrollerinden geçer. Node.js ve npm yalnızca TypeScript kaynak kodunu derlemek için gerekir; oluşturulan eklenti Chrome'da doğrudan çalışır. Bu yöntemle yüklenen eklentiyi elle güncellemeniz gerekir. ZeuTab ayarlarından onayınızı geri çekebilirsiniz. Tarayıcı düzeyindeki izni kaldırmak için Chrome uzantılar sayfasından uzantıyı devre dışı bırakın veya kaldırın.
 
 ## Gizlilik
 
