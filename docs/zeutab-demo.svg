@@ -1,0 +1,44 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 800 142" width="800" height="142" role="img" aria-labelledby="title">
+  <title id="title">ZeuTab — opening example.org creates another New Tab on the right. Closing example.org returns focus to it.</title>
+  <style>
+    text { font: 16px system-ui, sans-serif; fill: #233550 }
+    .url { font-size: 15px }
+    .page { opacity: 0; animation: browse 7s infinite }
+    .active { animation: focus 7s infinite }
+    @keyframes focus { 0%,23%,70%,100% {opacity:1} 26%,67% {opacity:0} }
+    .fresh { animation: replace 7s infinite }
+    .close { opacity: 0; animation: click 7s infinite }
+    @keyframes browse { 0%,23%,70%,100% {opacity:0} 26%,67% {opacity:1} }
+    @keyframes replace { 0%,26%,77%,100% {transform:translateX(0)} 33%,70% {transform:translateX(184px)} }
+    @keyframes click { 0%,58%,69%,100% {opacity:0} 61%,66% {opacity:1} }
+    @media (prefers-reduced-motion:reduce) {
+      .page,.fresh,.close,.active { animation:none }
+      .active { opacity:0 }
+      .page { opacity:1 }
+      .fresh { transform:translateX(184px) }
+    }
+  </style>
+  <rect width="800" height="142" rx="16" fill="#dfe8f6"/>
+  <rect y="57" width="800" height="85" rx="16" fill="white"/>
+  <path fill="white" d="M0 57h800v20H0z"/>
+  <g stroke="#a7b8d0"><path d="M181 24v23m183-23v23"/></g>
+  <circle cx="32" cy="35" r="9" fill="#526990"/><text x="52" y="41">Notes</text>
+  <circle cx="215" cy="35" r="9" fill="#b16a32"/><text x="235" y="41">Mail</text>
+  <rect x="102" y="80" width="671" height="40" rx="20" fill="#eef3fa"/>
+  <path d="M41 92l-8 8 8 8m-8-8h18m20-8 8 8-8 8m8-8H61" fill="none" stroke="#64748b" stroke-width="2"/>
+  <g class="fresh">
+    <rect class="active" x="372" y="12" width="178" height="52" rx="13" fill="#fff"/>
+    <rect x="377" y="16" width="168" height="38" rx="10" fill="#d2f6ed" stroke="#09836b" stroke-width="2"/>
+    <circle cx="399" cy="35" r="8" fill="#09836b"/>
+    <text x="416" y="41">New Tab</text><text x="518" y="40">×</text>
+    <path d="M566 35h16m-8-8v16" stroke="#334155" stroke-width="2"/>
+  </g>
+  <g class="page">
+    <rect x="372" y="12" width="178" height="52" rx="13" fill="white"/>
+    <circle cx="390" cy="35" r="8" fill="#4768d9"/>
+    <text x="405" y="41">example.org</text>
+    <circle class="close" cx="530" cy="35" r="14" fill="#ffd5d5"/>
+    <text x="523" y="40">×</text>
+    <text class="url" x="127" y="106">example.org</text>
+  </g>
+</svg>
