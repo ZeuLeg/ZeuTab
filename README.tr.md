@@ -6,7 +6,10 @@ Her normal Chrome penceresinin en sağında Chrome’un kendi Yeni Sekme sayfas�
 
 [English](README.md) · [Web sitesi](https://zeutab.zeuleg.dev/tr/) · [Gizlilik politikası](https://zeutab.zeuleg.dev/tr/privacy/) · [Hata bildirimi](https://github.com/ZeuLeg/ZeuTab/issues)
 
-[![Mağaza sürümü](https://img.shields.io/chrome-web-store/v/ledajppmmfoidadoeiemakaahiecabdc?label=s%C3%BCr%C3%BCm)](https://chromewebstore.google.com/detail/zeutab/ledajppmmfoidadoeiemakaahiecabdc) [![Kullanıcı sayısı](https://img.shields.io/chrome-web-store/users/ledajppmmfoidadoeiemakaahiecabdc?label=kullan%C4%B1c%C4%B1)](https://chromewebstore.google.com/detail/zeutab/ledajppmmfoidadoeiemakaahiecabdc) [![CI](https://github.com/ZeuLeg/ZeuTab/actions/workflows/ci.yml/badge.svg)](https://github.com/ZeuLeg/ZeuTab/actions/workflows/ci.yml)
+[![Mağaza sürümü](https://img.shields.io/chrome-web-store/v/ledajppmmfoidadoeiemakaahiecabdc?label=s%C3%BCr%C3%BCm)](https://chromewebstore.google.com/detail/zeutab/ledajppmmfoidadoeiemakaahiecabdc) [![CI](https://github.com/ZeuLeg/ZeuTab/actions/workflows/ci.yml/badge.svg)](https://github.com/ZeuLeg/ZeuTab/actions/workflows/ci.yml)
+<!-- Mağazada kullanıcı sayısı görünür olduğunda etkinleştirin.
+[![Kullanıcı sayısı](https://img.shields.io/chrome-web-store/users/ledajppmmfoidadoeiemakaahiecabdc?label=kullan%C4%B1c%C4%B1)](https://chromewebstore.google.com/detail/zeutab/ledajppmmfoidadoeiemakaahiecabdc)
+-->
 
 Masaüstü Chrome’da **Chrome’a ekle** seçeneğini kullanın. Otomatik sekme yönetimini başlatmak için ilk açılışta **ZeuTab’ı etkinleştir** seçeneğini seçin. Onayınızı istediğiniz zaman eklenti simgesinden geri çekebilirsiniz.
 

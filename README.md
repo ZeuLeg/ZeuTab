@@ -6,7 +6,10 @@ Keep Chrome’s own New Tab page ready at the far right of every regular window.
 
 [Website](https://zeutab.zeuleg.dev/) · [Privacy policy](https://zeutab.zeuleg.dev/privacy/) · [Report a bug](https://github.com/ZeuLeg/ZeuTab/issues) · [Türkçe](README.tr.md)
 
-[![Chrome Web Store version](https://img.shields.io/chrome-web-store/v/ledajppmmfoidadoeiemakaahiecabdc?label=version)](https://chromewebstore.google.com/detail/zeutab/ledajppmmfoidadoeiemakaahiecabdc) [![Chrome Web Store users](https://img.shields.io/chrome-web-store/users/ledajppmmfoidadoeiemakaahiecabdc?label=users)](https://chromewebstore.google.com/detail/zeutab/ledajppmmfoidadoeiemakaahiecabdc) [![CI](https://github.com/ZeuLeg/ZeuTab/actions/workflows/ci.yml/badge.svg)](https://github.com/ZeuLeg/ZeuTab/actions/workflows/ci.yml)
+[![Chrome Web Store version](https://img.shields.io/chrome-web-store/v/ledajppmmfoidadoeiemakaahiecabdc?label=version)](https://chromewebstore.google.com/detail/zeutab/ledajppmmfoidadoeiemakaahiecabdc) [![CI](https://github.com/ZeuLeg/ZeuTab/actions/workflows/ci.yml/badge.svg)](https://github.com/ZeuLeg/ZeuTab/actions/workflows/ci.yml)
+<!-- Enable once the store reports a user count.
+[![Chrome Web Store users](https://img.shields.io/chrome-web-store/users/ledajppmmfoidadoeiemakaahiecabdc?label=users)](https://chromewebstore.google.com/detail/zeutab/ledajppmmfoidadoeiemakaahiecabdc)
+-->
 
 Choose **Add to Chrome** on desktop, then **Enable ZeuTab** on the welcome screen to start automatic tab management. You can withdraw consent at any time from the extension icon.
 
