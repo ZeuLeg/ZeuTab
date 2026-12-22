@@ -43,4 +43,6 @@ ZeuTab, Chrome’un Yeni Sekme sayfasını tanımak için `tabs` izniyle sekmele
 
 ## Geliştirme ve destek
 
+[Mağaza paketini kaynak kodla karşılaştırın](docs/verify-store.md) · [Öneri ve geri bildirim gönderin](https://github.com/ZeuLeg/ZeuTab/issues/new/choose)
+
 [Geliştirme komutları](README.md#development) · [Katkı rehberi](CONTRIBUTING.md) · [Hata bildirimi](https://github.com/ZeuLeg/ZeuTab/issues) · [MIT lisansı](LICENSE)

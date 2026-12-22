@@ -89,6 +89,8 @@ The runtime uses a per-window controller, pure state transitions and reconciliat
 
 ## Feedback and contributions
 
+[Compare the store download with a local build](docs/verify-store.md) · [Send feedback or suggest an improvement](https://github.com/ZeuLeg/ZeuTab/issues/new/choose)
+
 Bug reports and reproducible examples are welcome. See [CONTRIBUTING.md](CONTRIBUTING.md) for test expectations and [SECURITY.md](SECURITY.md) for private security reporting.
 
 ## License
