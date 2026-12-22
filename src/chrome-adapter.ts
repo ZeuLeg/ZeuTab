@@ -301,9 +301,9 @@ export function createChromeAdapter(options: AdapterOptions = {}) {
     return MutationOutcomeKind.FATAL;
   }
 
-  function runMutation<T>(operation: () => Promise<T>, context: MutationContext) {
+  function runMutation<T>(operation: () => Promise<T>, context: MutationContext, policy: RetryOptions = retryPolicy) {
     return runTabMutationWithRetry(operation, {
-      ...retryPolicy,
+      ...policy,
       ...(sleep ? { sleep } : {}),
       classifyTerminalError: (error) =>
         classifyMutationFailure(error, context),
@@ -450,7 +450,10 @@ export function createChromeAdapter(options: AdapterOptions = {}) {
         await requireDestructiveTargets(windowId, [tabId], { requireAnchor: true });
         return withConsent(() => chromeApi.tabs.move(tabId, { index: -1 }));
       },
-      { windowId, tabIds: [tabId] }
+      { windowId, tabIds: [tabId] },
+      // Chrome can lock editing well past onMoved. Keep the first attempts
+      // responsive, then poll less often without relying on unrelated events.
+      options.retryPolicy ?? { maxAttempts: 21, retryDelayForAttempt: (n) => n <= 4 ? 100 : 250 }
     );
     return validateReturnedTab(result, { windowId, tabId });
   }

@@ -261,7 +261,7 @@ window-gone
 fatal
 ```
 
-The current retry budget is four total attempts with 100 ms between the documented transient tab-edit conflict shape. Retry exhaustion is observable and never mapped to success. Adapter retry timing is mutation recovery, never close causality evidence.
+For Chrome's transient drag conflict, anchor moves allow 21 attempts per round (four 100 ms waits followed by sixteen 250 ms waits). Each attempt rechecks the window and anchor. Other mutations allow four attempts 100 ms apart. Retry exhaustion is observable and never mapped to success. Adapter retry timing is mutation recovery, never close causality evidence.
 
 ### `window-controller-session.js`
 

@@ -356,6 +356,23 @@ describe("Chrome adapter mutations", () => {
     expect(chromeApi.tabs.move).toHaveBeenCalledWith(1, { index: -1 });
   });
 
+  test("recovers a long drag without waiting for another Chrome event", async () => {
+    const chromeApi = setupChrome();
+    let elapsed = 0;
+    chromeApi.tabs.move.mockImplementation(async () => {
+      if (elapsed < 1500) throw transientError();
+      return { id: 1, windowId: 10 };
+    });
+    const adapter = createChromeAdapter({
+      chromeApi,
+      sleep: async (ms) => { elapsed += ms; },
+    });
+    const result = await adapter.moveTabRight(10, 1);
+    expect(result.kind).toBe(MutationOutcomeKind.SUCCESS);
+    expect(elapsed).toBeLessThanOrEqual(1750);
+    expect(chromeApi.tabs.get).toHaveBeenCalledTimes(result.attempts);
+  });
+
   test("reports transient exhaustion and never converts it to success", async () => {
     const chromeApi = setupChrome();
     chromeApi.tabs.move.mockRejectedValue(transientError());
@@ -367,10 +384,13 @@ describe("Chrome adapter mutations", () => {
 
     await expect(adapter.moveTabRight(10, 1)).resolves.toEqual({
       kind: MutationOutcomeKind.TRANSIENT_EXHAUSTED,
-      attempts: 4,
+      attempts: 21,
     });
-    expect(chromeApi.tabs.move).toHaveBeenCalledTimes(4);
-    expect(sleeper.calls).toHaveLength(3);
+    expect(chromeApi.tabs.move).toHaveBeenCalledTimes(21);
+    expect(sleeper.calls.map(([ms]) => ms)).toEqual([
+      ...Array(4).fill(100),
+      ...Array(16).fill(250),
+    ]);
   });
 
   test("maps a tab disappearing during a mutation to tab-gone", async () => {

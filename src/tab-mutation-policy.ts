@@ -15,6 +15,7 @@ export type MutationResult<T> =
 export interface RetryOptions {
   maxAttempts?: number;
   retryDelayMs?: number;
+  retryDelayForAttempt?: (attempt: number) => number;
   sleep?: (ms: number) => Promise<void>;
   classifyTerminalError?: (error: unknown) => Promise<string> | string;
 }
@@ -103,7 +104,7 @@ export async function runTabMutationWithRetry<T>(operation: () => Promise<T>, op
             attempts: attempt,
           };
         }
-        await sleepFn(retryDelayMs);
+        await sleepFn(options.retryDelayForAttempt?.(attempt) ?? retryDelayMs);
         continue;
       }
 
