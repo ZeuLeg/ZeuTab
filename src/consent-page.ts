@@ -16,6 +16,11 @@ function requireElement<T extends HTMLElement>(id: string, type: new () => T): T
   return element;
 }
 
+const privacy = requireElement("privacy", HTMLAnchorElement);
+const privacyUrl = message("consentPrivacyUrl");
+if (privacyUrl.startsWith("https://zeutab.zeuleg.dev/")) {
+  privacy.href = privacyUrl;
+}
 const enable = requireElement("enable", HTMLButtonElement);
 const disable = requireElement("disable", HTMLButtonElement);
 const status = requireElement("status", HTMLElement);

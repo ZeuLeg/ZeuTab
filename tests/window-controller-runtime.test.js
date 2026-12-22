@@ -648,4 +648,160 @@ describe("WindowController production runtime", () => {
     expect(switchAdapter.activateTab).not.toHaveBeenCalled();
     expect(switchRuntime.getControllerState(10)?.activeTabId).toBe(2);
   });
+
+  test("cold activation in a popup never writes a session hint before or after validation", async () => {
+    const oneWindow = createDeferred();
+    const adapter = createAdapter({
+      readWindowBootstrap: vi.fn(() => oneWindow.promise),
+    });
+    const sessionStore = createSessionStore();
+    const runtime = createWindowControllerRuntime({ adapter, sessionStore });
+
+    runtime.handleActivated({ windowId: 90, tabId: 91 });
+    expect(sessionStore.writeActiveTabHint).not.toHaveBeenCalled();
+
+    oneWindow.resolve(
+      success({
+        activeTabId: 91,
+        snapshot: snapshot([tab(91, 0)], "popup"),
+      })
+    );
+    await flushAsync();
+
+    expect(runtime.hasController(90)).toBe(false);
+    expect(sessionStore.writeActiveTabHint).not.toHaveBeenCalled();
+    expect(adapter.createRightmostAnchor).not.toHaveBeenCalled();
+    expect(adapter.activateTab).not.toHaveBeenCalled();
+  });
+
+  test("cold activation whose bootstrap returns window-gone never writes a session hint", async () => {
+    const adapter = createAdapter({
+      readWindowBootstrap: vi.fn(async () => ({
+        kind: MutationOutcomeKind.WINDOW_GONE,
+      })),
+    });
+    const sessionStore = createSessionStore();
+    const runtime = createWindowControllerRuntime({ adapter, sessionStore });
+
+    runtime.handleActivated({ windowId: 92, tabId: 93 });
+    await flushAsync();
+
+    expect(runtime.hasController(92)).toBe(false);
+    expect(sessionStore.writeActiveTabHint).not.toHaveBeenCalled();
+  });
+
+  test("multiple cold activations before validation write only the latest active hint once verified", async () => {
+    const oneWindow = createDeferred();
+    const adapter = createAdapter({
+      readWindowBootstrap: vi.fn(() => oneWindow.promise),
+      readWindowSnapshot: vi.fn(async () => success({ snapshot: validSnapshot(4, 3) })),
+    });
+    const sessionStore = createSessionStore();
+    const runtime = createWindowControllerRuntime({ adapter, sessionStore });
+
+    runtime.handleActivated({ windowId: 10, tabId: 2 });
+    runtime.handleActivated({ windowId: 10, tabId: 4 });
+    expect(sessionStore.writeActiveTabHint).not.toHaveBeenCalled();
+
+    oneWindow.resolve(
+      success({
+        activeTabId: 1,
+        snapshot: validSnapshot(1, 3),
+      })
+    );
+    await flushAsync();
+
+    expect(runtime.getControllerState(10)?.activeTabId).toBe(4);
+    expect(sessionStore.writeActiveTabHint.mock.calls).toEqual([[10, 4]]);
+  });
+
+  test("confirmed non-normal popup window IDs are cached to avoid repeated bootstrap reads", async () => {
+    const adapter = createAdapter({
+      readWindowBootstrap: vi.fn(async () =>
+        success({
+          activeTabId: 91,
+          snapshot: snapshot([tab(91, 0)], "popup"),
+        })
+      ),
+    });
+    const sessionStore = createSessionStore();
+    const runtime = createWindowControllerRuntime({ adapter, sessionStore });
+
+    runtime.handleCreated({ id: 91, windowId: 90, index: 0, url: "about:blank" });
+    await flushAsync();
+    expect(adapter.readWindowBootstrap).toHaveBeenCalledTimes(1);
+
+    runtime.handleUpdated(91, { url: "https://example.com/" }, { id: 91, windowId: 90, url: "https://example.com/" });
+    runtime.handleActivated({ windowId: 90, tabId: 91 });
+    runtime.handleMoved(91, { windowId: 90, fromIndex: 0, toIndex: 0 });
+    await runtime.handleRemoved(91, { windowId: 90, isWindowClosing: false });
+    await flushAsync();
+
+    expect(adapter.readWindowBootstrap).toHaveBeenCalledTimes(1);
+    expect(runtime.hasController(90)).toBe(false);
+    expect(sessionStore.writeActiveTabHint).not.toHaveBeenCalled();
+    expect(adapter.createRightmostAnchor).not.toHaveBeenCalled();
+    expect(adapter.activateTab).not.toHaveBeenCalled();
+    expect(adapter.moveTabRight).not.toHaveBeenCalled();
+    expect(adapter.removeTabs).not.toHaveBeenCalled();
+  });
+
+  test("handleWindowCreated caches non-normal popup IDs and discards any unverified provisional record", async () => {
+    const oneWindow = createDeferred();
+    const adapter = createAdapter({
+      readWindowBootstrap: vi.fn(() => oneWindow.promise),
+    });
+    const sessionStore = createSessionStore();
+    const runtime = createWindowControllerRuntime({ adapter, sessionStore });
+
+    runtime.handleCreated({ id: 96, windowId: 95, index: 0, url: "about:blank" });
+    runtime.handleWindowCreated({ id: 95, type: "popup" });
+    oneWindow.resolve(
+      success({
+        activeTabId: 96,
+        snapshot: validSnapshot(96, 97),
+      })
+    );
+    await flushAsync();
+
+    runtime.handleActivated({ windowId: 95, tabId: 96 });
+    await flushAsync();
+
+    expect(adapter.readWindowBootstrap).toHaveBeenCalledTimes(1);
+    expect(runtime.hasController(95)).toBe(false);
+    expect(sessionStore.writeActiveTabHint).not.toHaveBeenCalled();
+  });
+
+  test("malformed bootstrap with undefined windowType is not cached as non-normal", async () => {
+    const adapter = createAdapter({
+      readWindowBootstrap: vi
+        .fn()
+        .mockResolvedValueOnce(
+          success({
+            activeTabId: 1,
+            snapshot: { windowType: undefined, tabs: [tab(1, 0), tab(3, 1, true)] },
+          })
+        )
+        .mockResolvedValueOnce(
+          success({
+            activeTabId: 1,
+            snapshot: validSnapshot(1, 3),
+          })
+        ),
+      readWindowSnapshot: vi.fn(async () => success({ snapshot: validSnapshot(1, 3) })),
+    });
+    const runtime = createWindowControllerRuntime({
+      adapter,
+      sessionStore: createSessionStore(),
+    });
+
+    runtime.handleCreated({ id: 1, windowId: 10, index: 0, url: "about:blank" });
+    await flushAsync();
+    expect(runtime.hasController(10)).toBe(false);
+
+    runtime.handleActivated({ windowId: 10, tabId: 1 });
+    await flushAsync();
+    expect(adapter.readWindowBootstrap).toHaveBeenCalledTimes(2);
+    expect(runtime.hasController(10)).toBe(true);
+  });
 });

@@ -289,7 +289,7 @@ Global bootstrap uses one populated `windows.getAll({ populate: true, windowType
 
 For each read the runtime captures the controller event revision before starting the live request. If controller-visible events arrive before the read completes, `BootstrapSeeded.observedRevision` is stale and cannot overwrite newer active/anchor evidence.
 
-Unknown/non-normal windows remain mutation-inert until type is established. A non-normal result closes/discards the provisional record. Window removal invalidates outstanding validation ownership so a late read cannot resurrect the controller.
+Unknown/non-normal windows remain mutation-inert until type is established. Cold `onActivated` session recovery hints likewise wait for normal-window verification before writing to `storage.session`, matching tab-replacement hint writes. A non-normal result closes/discards the provisional record and caches the confirmed non-normal window id worker-locally (cleared on window removal, disposal, or worker restart) to avoid repeated bootstrap reads. Window removal invalidates outstanding validation ownership so a late read cannot resurrect the controller.
 
 ## Cold-wake active-close boundary
 

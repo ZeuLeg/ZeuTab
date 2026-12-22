@@ -20,6 +20,9 @@
   "consentPrivacy": {
     "message": "Read the privacy policy"
   },
+  "consentPrivacyUrl": {
+    "message": "https://zeutab.zeuleg.dev/privacy/"
+  },
   "consentEnable": {
     "message": "Enable ZeuTab"
   },
