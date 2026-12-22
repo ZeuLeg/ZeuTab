@@ -1,0 +1,34 @@
+name: Publish verified ZeuTab 1.2.0
+on:
+  push:
+    branches: [main]
+    paths: ['releases/v1.2.0.md']
+
+permissions: {}
+
+jobs:
+  publish:
+    if: github.repository == 'ZeuLeg/ZeuTab'
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      actions: read
+      contents: write
+    env:
+      GH_TOKEN: ${{ github.token }}
+      GH_REPO: ${{ github.repository }}
+      SOURCE: aa37f4250c05d19df785d1ff4e86865a76d1d7df
+      SHA256: 5261294271f9b8b4fb9fd50f3304aebde064838459964ede817a343b9f919cc0
+    steps:
+      - name: Verify the original CI run and publish its exact ZIP once
+        shell: bash
+        run: |
+          set -euo pipefail
+          if gh release view v1.2.0 >/dev/null 2>&1; then exit 0; fi
+          test "$(gh run view 50803051623 --json headSha,conclusion --jq '.headSha + ":" + .conclusion')" = "$SOURCE:success"
+          gh run download 50803051623 -n zeutab-store-package
+          printf '%s  zeutab.zip\n' "$SHA256" > SHA256SUMS
+          sha256sum -c SHA256SUMS
+          gh api "repos/$GH_REPO/contents/releases/v1.2.0.md?ref=$GITHUB_SHA" -H 'Accept: application/vnd.github.raw+json' > notes.md
+          test -s notes.md
+          gh release create v1.2.0 zeutab.zip SHA256SUMS --target "$SOURCE" --title "ZeuTab 1.2.0" --notes-file notes.md
