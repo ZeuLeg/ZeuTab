@@ -1,10 +1,19 @@
 # ZeuTab
 
-A tiny, privacy-focused Chrome extension that keeps a real New Tab ready at the far right of every normal browser window.
+Keep Chrome’s own New Tab page ready at the far right of every regular window.
 
-[![CI](https://github.com/ZeuLeg/ZeuTab/actions/workflows/ci.yml/badge.svg)](https://github.com/ZeuLeg/ZeuTab/actions/workflows/ci.yml)
+[![Install from the Chrome Web Store](docs/install-en.svg)](https://chromewebstore.google.com/detail/zeutab/ledajppmmfoidadoeiemakaahiecabdc)
 
 [Website](https://zeutab.zeuleg.dev/) · [Privacy policy](https://zeutab.zeuleg.dev/privacy/) · [Report a bug](https://github.com/ZeuLeg/ZeuTab/issues) · [Türkçe](README.tr.md)
+
+[![Chrome Web Store version](https://img.shields.io/chrome-web-store/v/ledajppmmfoidadoeiemakaahiecabdc?label=version)](https://chromewebstore.google.com/detail/zeutab/ledajppmmfoidadoeiemakaahiecabdc) [![CI](https://github.com/ZeuLeg/ZeuTab/actions/workflows/ci.yml/badge.svg)](https://github.com/ZeuLeg/ZeuTab/actions/workflows/ci.yml)
+<!-- Enable once the store reports a user count.
+[![Chrome Web Store users](https://img.shields.io/chrome-web-store/users/ledajppmmfoidadoeiemakaahiecabdc?label=users)](https://chromewebstore.google.com/detail/zeutab/ledajppmmfoidadoeiemakaahiecabdc)
+-->
+
+Choose **Add to Chrome** on desktop, then **Enable ZeuTab** on the welcome screen to start automatic tab management. You can withdraw consent at any time from the extension icon.
+
+![Opening a site in the rightmost New Tab creates another New Tab. Closing the site returns focus to it.](docs/zeutab-demo.svg)
 
 ## Why ZeuTab?
 
@@ -12,13 +21,13 @@ If you prefer to start your next task from a fresh tab instead of returning to a
 
 - Keep one native Chrome New Tab at the far right of each normal window.
 - Use that tab to navigate anywhere; a new anchor is created automatically.
-- Close an active tab to return to the New Tab anchor.
+- When you close the active tab, ZeuTab returns focus to the New Tab when Chrome allows it safely.
 - Close background tabs without changing focus.
 - Automatically reconcile tabs after window moves and browser restarts.
 
 ZeuTab closes duplicate unpinned, ungrouped native New Tabs outside Split View only when it has evidence that they are fresh. Returning to a New Tab can make it the new rightmost anchor without losing Forward history. Other New Tabs whose history is unknown or potentially nonempty, as well as pinned, grouped and Split View tabs, are preserved. Freshness evidence is kept only in the current service worker’s memory; existing New Tabs may remain open after the worker restarts or consent is re-enabled. It does not replace the New Tab page. It stays inactive until you explicitly enable it in its consent settings. It is designed for users who want this specific browsing workflow.
 
-## Install from source
+## Build from source (developers)
 
 ZeuTab targets desktop Google Chrome 115 or later (Manifest V3). Keep Chrome updated to the latest stable release. Other Chromium browsers have not been qualified. CI checks both Chrome 115 and current stable using Chrome for Testing.
 

@@ -1,6 +1,8 @@
 # Chrome Web Store — Yayın Kontrol Listesi
 
-Hedef: mevcut özel (Private) ZeuTab mağaza kaydını, aynı eklenti kimliği korunarak Public yapmak. Yeni bir mağaza kaydı açma. Bu dosya hazırlık rehberidir; Dashboard'da yapılmış bir işlem veya Google onayı anlamına gelmez. Aday sürüm 1.2.0; mevcut mağaza sürümü ve yüklenmiş taslaklar Dashboard üzerinden doğrulanmadan yükleme yapılmaz. Sürüm numarası bunların tamamından büyük olmalıdır.
+[ZeuTab’ı Chrome Web Mağazası’nda aç](https://chromewebstore.google.com/detail/zeutab/ledajppmmfoidadoeiemakaahiecabdc) · [Web sitesi](https://zeutab.zeuleg.dev/tr/) · [Gizlilik politikası](https://zeutab.zeuleg.dev/tr/privacy/)
+
+**22 Aralık 2026** tarihinde 1.2.0 sürümü ZeuLeg adıyla oturum açmadan görüntülenebiliyordu. Güncel sürüm için mağaza kaydını kontrol edin. Aşağıdaki metinler ve kontrol listesi sonraki güncellemeler içindir.
 
 ## Tek amaç ve izinler
 
@@ -15,11 +17,11 @@ ZeuTab, normal ve gizli olmayan Chrome pencerelerinde en sağda bir sabitlenmemi
 
 ## Gizlilik ve veri işleme
 
-- [Gizlilik politikası (EN/TR)](https://zeutab.zeuleg.dev/privacy/) — 19 Aralık 2026'da mevcut sayfanın HTTPS üzerinden açıldığı doğrulandı. Site kaynak kodu [ZeuLeg/zeutab-site](https://github.com/ZeuLeg/zeutab-site) deposunda. Gizlilik politikasının PR #6 ile güncellenmiş sürümü 19 Aralık 2026’da GitHub Pages dağıtımı ve canlı HTTPS üzerinden doğrulandı. 21 Aralık 2026’da canlı sayfa tekrar açıldı; 1.2.0 için geçmiş koruması, Split View ve onay koşullarını açıklayan güncelleme hazırlanmaktadır.
+- Gizlilik politikası için [İngilizce](https://zeutab.zeuleg.dev/privacy/) ve [Türkçe](https://zeutab.zeuleg.dev/tr/privacy/) sayfaları [ZeuLeg/zeutab-site](https://github.com/ZeuLeg/zeutab-site) deposunda birlikte güncelleyin.
 - Açık sekme URL'leri yalnızca cihaz üzerinde New Tab tespiti için geçici olarak incelenir. Ziyaret geçmişi, sayfa içeriği ve kişisel iletişimler toplanmaz veya saklanmaz. Sayısal oturum ipuçları Chrome belleğindedir; uzantı kapatıldığında, yeniden yüklendiğinde, güncellendiğinde veya Chrome yeniden başlatıldığında temizlenir.
 - Harici sunucuya veri aktarımı, analytics, reklam, hesap, uzak kod veya runtime npm dependency yoktur. Yerel hata tanılaması için sabit işlem mesajları ve sınırlı sayısal kimlik bilgileri bulunabilir; hata nesnelerinin ham içeriği loglanmaz (bu değişiklik sonraki sürümle gelir).
 - Web sitesinin barındırma günlükleri ve kullanıcının kendi isteğiyle gönderdiği destek e-postası, eklentinin veri işleme davranışından ayrıdır.
-- Güncel Chrome [Disclosure Requirements](https://developer.chrome.com/docs/webstore/program-policies/disclosure-requirements) ve [User Data FAQ, soru 10](https://developer.chrome.com/docs/webstore/program-policies/user-data-faq) veriyi işleyen ürünlere yönelik açık bilgilendirme ve kullanıcı onayı şartlarını açıklıyor. ZeuTab’ın yeni sürümü, kurulum veya önceki sürümden geçişte kullanıcıya cihaz üzerindeki işlemleri açıklar ve onay verilene kadar sekme yönetimini başlatmaz. Ayarlardan onay geri çekilebilir; worker değişikliği alınca yeni işlemler engellenir ve oturum ipuçlarının silinmesi istenir. Chrome’a önceden gönderilmiş işlemler tamamlanabilir. Temel işlev için gerekli `tabs` izni zorunlu kalır. **Public yayın öncesi** gerçek ürün akışını Chrome 115 ve güncel Chrome’da doğrula; gizlilik politikasını güncelle. Google’ın mağaza incelemesinin sonucunu garanti kabul etme.
+- Güncel Chrome [Disclosure Requirements](https://developer.chrome.com/docs/webstore/program-policies/disclosure-requirements) ve [User Data FAQ, soru 10](https://developer.chrome.com/docs/webstore/program-policies/user-data-faq) veriyi işleyen ürünlere yönelik açık bilgilendirme ve kullanıcı onayı şartlarını açıklıyor. ZeuTab 1.2.0, kurulum veya önceki sürümden geçişte kullanıcıya cihaz üzerindeki işlemleri açıklar ve onay verilene kadar sekme yönetimini başlatmaz. Ayarlardan onay geri çekilebilir; worker değişikliği alınca yeni işlemler engellenir ve oturum ipuçlarının silinmesi istenir. Chrome’a önceden gönderilmiş işlemler tamamlanabilir. Temel işlev için gerekli `tabs` izni zorunlu kalır. Her güncellemeden önce gerçek ürün akışını Chrome 115 ve güncel Chrome’da doğrula; gerekirse gizlilik politikasını güncelle. Google’ın mağaza incelemesinin sonucunu garanti kabul etme.
 - Veri toplama kutucuklarını canlı Dashboard'daki tanım ve gerçek veri akışıyla karşılaştır. Eklentinin cihaz dışına kullanıcı verisi göndermediği doğru; bunun yerel URL işlemesinin beyan edilmemesi anlamına geldiğini varsayma. Google'ın [16 Aralık 2026 duyurusu](https://developer.chrome.com/blog/cws-updates-dec-2026) Ocak 2027'de açık "veri toplamıyorum" seçeneği, diğer veri kategorisi ve geçerli politika URL'si zorunluluğu öngörüyor. Geçiş tarihlerini Dashboard'da kontrol et.
 
 ### Privacy practices — taslak İngilizce metinler
@@ -34,7 +36,7 @@ ZeuTab, normal ve gizli olmayan Chrome pencerelerinde en sağda bir sabitlenmemi
 
 Bu metinler henüz Dashboard'a kaydedilmedi. Gerçek sürümle karşılaştırıp son onayı al; Limited Use sertifikasyonu kullanıcı adına otomatik kabul edilmez.
 
-## Store listing — 1.2.0 aday metinleri
+## Mağaza açıklaması için örnek metinler
 
 ### English
 
@@ -63,24 +65,23 @@ ZeuTab normal Chrome pencerelerinin en sağında gerçek bir Yeni Sekme sayfası
 ZeuTab gerçek Yeni Sekmeleri cihazda mevcut veya bekleyen URL bilgisiyle tanımak için tabs iznine ihtiyaç duyar. Geçici sayısal pencere ve sekme kimlikleri arka plan worker'ı yeniden başladığında kurtarmaya yardımcı olur. Tarama geçmişi saklanmaz, sekme verileri dışarı gönderilmez. Yönetim yalnızca onay ekranından etkinleştirildikten sonra başlar; ayarlardan onayınızı geri çekebilirsiniz.
 
 Açık kaynak (MIT): https://github.com/ZeuLeg/ZeuTab
-Gizlilik: https://zeutab.zeuleg.dev/privacy/
+Gizlilik: https://zeutab.zeuleg.dev/tr/privacy/
 Destek: zeutab@zeuleg.dev
 
-Öneri: ücretsiz, Productivity/Tools kategorisinde (Dashboard'daki mevcut kategorilere göre), İngilizce ve Türkçe; tüm uygun bölgelerde Public. Mevcut öğenin ID, sürüm, görsel ve gizlilik alanları Dashboard'da doğrulanmalıdır.
+Mağaza kategorisi (22 Aralık 2026): Functionality & UI. Diller: İngilizce ve Türkçe.
 
-## Yayın öncesi kontrol
+## Sonraki sürüm için kontrol listesi
 
 - [ ] Gizlilik politikası değişikliklerini birleştir, GitHub Pages dağıtımını ve güncel HTTPS sayfasını doğrula.
 - [ ] Kullanıcıya dönük açıklama ve onay gereksiniminin nasıl karşılandığını doğrula; açık kalan uyuşmazlıkları gidermeden gönderme.
-- [x] Planlanan TypeScript, geçmiş koruması, Split View, onay, olay işleme ve performans iyileştirmeleri main dalına birleştirildi. 1.2.0 aday paketi yeniden doğrulanmalı.
-- [ ] Mevcut özel kaydın sürümünü Dashboard'da kontrol et; yeni paketin manifest sürümünü ve package.json/lockfile sürümünü uyumlu biçimde artır.
+- [ ] Mağazadaki ve Dashboard’daki taslak sürümleri kontrol et, aynı eklenti kimliğini koru, yeni paketin manifest sürümünü ve package.json/lockfile sürümünü uyumlu biçimde artır.
 - [ ] CI'da Chrome 115 ve güncel kararlı Chrome ile test et; doğrulanmış checkout'tan `npm run package` ve `npm run test:release-artifact`.
 - [ ] GitHub release oluştur ve CI'da test edilen aynı ZIP'i kullan.
 - [ ] Mağaza görselleri: 128×128 ikon; en az 1 (en fazla 5) gerçek kullanım ekran görüntüsü, tercihen 1280×800 (640×400 kabul edilir); 440×280 küçük promo görseli önerilir, 1400×560 marquee isteğe bağlı. Resmî Images dokümanında yalnızca ikon ve en az bir ekran görüntüsü zorunlu; canlı Dashboard daha farklı bir gereksinim gösterirse kontrol et.
 - [ ] EN/TR mağaza açıklamaları, kategori/dil, web sitesi ve destek bağlantısı; duplicate New Tab kapatma, focus davranışı ve yerel URL işleme açıkça belirtilmeli.
 - [ ] Privacy practices: tek amaç, iki izin gerekçesi, uzak kod yok, gerçek veri kullanımı beyanı, Limited Use sertifikasyonu ve politika URL'si.
-- [ ] Dashboard'daki geliştirici hesabı, doğrulama ve dağıtım gereksinimlerini kontrol et. Mevcut öğenin ID'sini ve yüklü sürümünü koru.
-- [ ] Kullanıcının yayın onayından sonra mevcut öğeye ZIP yükle, Distribution > Public seç; hedef bölgeleri doğrula.
+- [ ] Dashboard'daki geliştirici hesabı, doğrulama ve dağıtım gereksinimlerini kontrol et. Yeni mağaza kaydı açma.
+- [ ] Kullanıcının yayın onayından sonra mevcut öğeye ZIP yükle, Public görünürlüğünü ve hedef bölgeleri doğrula.
 - [ ] İncelemeye gönder; zamanlamayı kontrol etmek için mümkünse deferred publishing kullan. Google onayını bekle.
 - [ ] Onaydan sonra ayrıca public yayını doğrula: mağaza URL'si, görünürlük ve doğru sürüm. Özel testçi olmayan bir oturumdan yüklenebilirliği kontrol et.
 
