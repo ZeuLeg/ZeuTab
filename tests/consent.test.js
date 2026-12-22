@@ -1,3 +1,6 @@
+import { readFileSync } from "node:fs";
+import path from "node:path";
+import { fileURLToPath } from "node:url";
 import { describe, expect, test, vi } from "vitest";
 import { CONSENT_VERSION, createConsentGate } from "../dist/src/consent.js";
 import { createDeferred } from "./support/deterministic-operations.js";
@@ -127,5 +130,19 @@ describe("consent boundary at browser API", () => {
     await rejected;
     await store.drain();
     expect(storageSession.set).not.toHaveBeenCalled();
+  });
+});
+
+describe("consent locale messages", () => {
+  test("en and tr locales share identical keys and localized privacy URLs", () => {
+    const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
+    const loadLocale = (locale) =>
+      JSON.parse(readFileSync(path.join(root, "_locales", locale, "messages.json"), "utf8"));
+    const en = loadLocale("en");
+    const tr = loadLocale("tr");
+
+    expect(Object.keys(tr).sort()).toEqual(Object.keys(en).sort());
+    expect(en.consentPrivacyUrl?.message).toBe("https://zeutab.zeuleg.dev/privacy/");
+    expect(tr.consentPrivacyUrl?.message).toBe("https://zeutab.zeuleg.dev/tr/privacy/");
   });
 });

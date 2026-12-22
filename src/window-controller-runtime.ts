@@ -85,6 +85,11 @@ export function createWindowControllerRuntime({
   // onRemoved id is observed, later queued work for that id is stale within
   // this worker lifetime and must not recreate controller/session state.
   const removedWindowIds = new Set<number>();
+  // Worker-local cache of window IDs observed with a non-normal WindowType
+  // (for example popup/app/devtools). Chrome documents Window.id session
+  // uniqueness, though not an explicit Window.type immutability contract;
+  // this cache is cleared on removal, disposal, and worker restart.
+  const nonNormalWindowIds = new Set<number>();
   let bootstrapPromise: Promise<void> | null = null;
   let bootstrapCompleted = false;
   let disposed = false;
@@ -106,7 +111,14 @@ export function createWindowControllerRuntime({
   }
 
   function getOrCreateRecord(windowId: number) {
-    if (disposed || !isInteger(windowId) || removedWindowIds.has(windowId)) return null;
+    if (
+      disposed ||
+      !isInteger(windowId) ||
+      removedWindowIds.has(windowId) ||
+      nonNormalWindowIds.has(windowId)
+    ) {
+      return null;
+    }
     return records.get(windowId) ?? createRecord(windowId);
   }
 
@@ -120,11 +132,15 @@ export function createWindowControllerRuntime({
 
   function seedVerifiedRecord(windowId: number, record: WindowRecord, bootstrap: WindowBootstrap, observedRevision: number) {
     if (records.get(windowId) !== record || record.verified) return false;
+    const windowType = bootstrap?.snapshot?.windowType;
     if (
-      bootstrap?.snapshot?.windowType !== NORMAL_WINDOW_TYPE ||
+      windowType !== NORMAL_WINDOW_TYPE ||
       !isInteger(bootstrap?.activeTabId)
     ) {
-      if (bootstrap?.snapshot?.windowType !== NORMAL_WINDOW_TYPE) {
+      if (windowType !== NORMAL_WINDOW_TYPE) {
+        if (typeof windowType === "string" && windowType.length > 0) {
+          nonNormalWindowIds.add(windowId);
+        }
         discardRecord(windowId, record);
       }
       return false;
@@ -259,9 +275,12 @@ export function createWindowControllerRuntime({
       tabId: activeInfo.tabId,
     });
     if (!routed) return;
-    ignorePromise(
-      sessionStore.writeActiveTabHint(activeInfo.windowId, activeInfo.tabId),
-      logger,
+    const record = records.get(activeInfo.windowId);
+    if (!record) return;
+    writeVerifiedActiveHint(
+      activeInfo.windowId,
+      record,
+      activeInfo.tabId,
       "ZeuTab session activation write failed:"
     );
   }
@@ -318,18 +337,29 @@ export function createWindowControllerRuntime({
     }
   }
 
-  function writeReplacementHint(windowId: number, record: WindowRecord, addedTabId: number) {
+  function writeVerifiedActiveHint(
+    windowId: number,
+    record: WindowRecord,
+    tabId: number,
+    failureMessage: string
+  ) {
     const writeIfCurrent = () => {
-      if (disposed || records.get(windowId) !== record || !record.verified ||
-          record.controller.getState().activeTabId !== addedTabId) return;
-      return sessionStore.writeActiveTabHint(windowId, addedTabId);
+      if (
+        disposed ||
+        records.get(windowId) !== record ||
+        !record.verified ||
+        record.controller.getState().activeTabId !== tabId
+      ) {
+        return;
+      }
+      return sessionStore.writeActiveTabHint(windowId, tabId);
     };
     // For a warm record, enqueue immediately, ahead of any later removal.
     // For a cold record, never write a hint until normal-window validation.
     const write = record.verified
       ? Promise.resolve(writeIfCurrent())
       : ensureWindowValidated(windowId, record).then(writeIfCurrent);
-    ignorePromise(write, logger, "ZeuTab session replacement write failed:");
+    ignorePromise(write, logger, failureMessage);
   }
 
   function handleReplaced(addedTabId: number, removedTabId: number) {
@@ -357,7 +387,14 @@ export function createWindowControllerRuntime({
           state.pendingFocusIntent?.causeRemovedTabId !== removedTabId) continue;
       route(windowId, event);
       routed.add(record);
-      if (state.activeTabId === removedTabId) writeReplacementHint(windowId, record, addedTabId);
+      if (state.activeTabId === removedTabId) {
+        writeVerifiedActiveHint(
+          windowId,
+          record,
+          addedTabId,
+          "ZeuTab session replacement write failed:"
+        );
+      }
     }
 
     // A replacement may have no cached reference (cold worker, background
@@ -384,7 +421,12 @@ export function createWindowControllerRuntime({
         const transition = route(windowId, observedActive ? { ...event, observedActive: true } : event);
         const record = records.get(windowId);
         if (transition && record && (observedActive || current?.controller.getState().activeTabId === addedTabId)) {
-          writeReplacementHint(windowId, record, addedTabId);
+          writeVerifiedActiveHint(
+            windowId,
+            record,
+            addedTabId,
+            "ZeuTab session replacement write failed:"
+          );
         }
       } finally {
         pendingReplacementLookups.delete(addedTabId);
@@ -508,7 +550,15 @@ export function createWindowControllerRuntime({
   }
 
   function handleWindowCreated(window: chrome.windows.Window) {
-    if (!isInteger(window?.id) || window.type !== NORMAL_WINDOW_TYPE) return;
+    if (disposed || !isInteger(window?.id)) return;
+    if (window.type !== NORMAL_WINDOW_TYPE) {
+      if (typeof window.type === "string" && window.type.length > 0) {
+        nonNormalWindowIds.add(window.id);
+        const existing = records.get(window.id);
+        if (existing && !existing.verified) discardRecord(window.id, existing);
+      }
+      return;
+    }
     const record = getOrCreateRecord(window.id);
     void ensureWindowValidated(window.id, record);
   }
@@ -518,6 +568,7 @@ export function createWindowControllerRuntime({
     for (const [tabId, pending] of pendingMovedTabSources) {
       if (pending.windowId === windowId) pendingMovedTabSources.delete(tabId);
     }
+    nonNormalWindowIds.delete(windowId);
     removedWindowIds.add(windowId);
     const record = records.get(windowId);
     if (record) discardRecord(windowId, record);
@@ -534,6 +585,7 @@ export function createWindowControllerRuntime({
     pendingMovedTabSources.clear();
     pendingReplacementLookups.clear();
     replacedTabIds.clear();
+    nonNormalWindowIds.clear();
     removedWindowIds.clear();
   }
 

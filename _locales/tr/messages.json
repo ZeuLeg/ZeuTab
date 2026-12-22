@@ -20,6 +20,9 @@
   "consentPrivacy": {
     "message": "Gizlilik politikasını okuyun"
   },
+  "consentPrivacyUrl": {
+    "message": "https://zeutab.zeuleg.dev/tr/privacy/"
+  },
   "consentEnable": {
     "message": "ZeuTab’ı etkinleştir"
   },

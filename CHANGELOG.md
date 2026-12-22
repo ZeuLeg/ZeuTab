@@ -1,5 +1,14 @@
 # Changelog
 
+## Unreleased
+
+- Defer `storage.session` active-tab recovery hint writes on `tabs.onActivated` until the window is verified as `normal`, and cache confirmed non-normal window IDs for the active worker lifetime to avoid repeated bootstrap queries.
+- Localize the privacy policy link on the consent page so it follows the active extension locale (`en` → `/privacy/`, `tr` → `/tr/privacy/`).
+
+## 1.2.1 · 2026-12-22
+
+- Extend the bounded retry budget for moving the rightmost New Tab anchor back into place after longer Chrome tab-drag edit conflicts (up to 21 attempts per round, rechecking the window and anchor on each attempt).
+
 ## 1.2.0 — [Chrome Web Store](https://chromewebstore.google.com/detail/zeutab/ledajppmmfoidadoeiemakaahiecabdc) · 2026-12-22
 
 - Reimplemented the extension's runtime in strict TypeScript, with native ES modules, no runtime npm dependencies, and a per-window controller.
