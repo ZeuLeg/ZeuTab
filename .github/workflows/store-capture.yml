@@ -45,11 +45,11 @@ jobs:
             else
               export LANG=en_US.UTF-8 LC_ALL=en_US.UTF-8 LANGUAGE=en CAPTURE_LANG=en-US
             fi
-            xvfb-run -a -s "-screen 0 1280x800x24 -nolisten tcp" node scripts/store-capture.mjs
+            xvfb-run -a -s "-screen 0 2560x1600x24 -nolisten tcp" node scripts/store-capture.mjs
           done
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
         if: always()
         with:
-          name: zeutab-store-real-screenshots
+          name: zeutab-store-real-hires
           path: store-captures/
           if-no-files-found: error
