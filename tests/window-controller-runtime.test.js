@@ -94,7 +94,7 @@ describe("WindowController production runtime", () => {
     expect(adapter.activateTab).not.toHaveBeenCalled();
     await runtime.handleRemoved(5, { windowId: 10, isWindowClosing: false });
     await flushAsync();
-    expect(adapter.activateTab).toHaveBeenCalledWith(10, 3);
+    expect(adapter.activateTab).toHaveBeenCalledWith(10, 3, expect.any(Function));
   });
 
   test("an anchor replacement invalidates the cached anchor and repairs from live state", async () => {
@@ -563,7 +563,7 @@ describe("WindowController production runtime", () => {
     await flushAsync();
 
     expect(sessionStore.readActiveTabHint).toHaveBeenCalledWith(10);
-    expect(adapter.activateTab).toHaveBeenCalledWith(10, 3);
+    expect(adapter.activateTab).toHaveBeenCalledWith(10, 3, expect.any(Function));
   });
 
   test("one replacement activation after a cold remove does not erase the matching recovery hint", async () => {
@@ -588,7 +588,7 @@ describe("WindowController production runtime", () => {
     await removal;
     await flushAsync();
 
-    expect(adapter.activateTab).toHaveBeenCalledWith(10, 3);
+    expect(adapter.activateTab).toHaveBeenCalledWith(10, 3, expect.any(Function));
   });
 
   test("cold background close and switch-then-close-old never focus from a stale session hint", async () => {

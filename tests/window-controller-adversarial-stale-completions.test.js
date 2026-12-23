@@ -59,7 +59,7 @@ describe("WindowController stale terminal completions", () => {
       tabId: 1,
       isWindowClosing: false,
     });
-    expect(adapter.activateTab).toHaveBeenCalledWith(WINDOW_ID, 3);
+    expect(adapter.activateTab).toHaveBeenCalledWith(WINDOW_ID, 3, expect.any(Function));
 
     controller.dispatch({ kind: ControllerEventKind.TAB_ACTIVATED, tabId: 2 });
     activation.resolve(outcome(MutationOutcomeKind.WINDOW_GONE));

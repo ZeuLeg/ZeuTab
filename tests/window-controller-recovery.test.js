@@ -79,7 +79,7 @@ describe("WindowController bounded recovery details", () => {
       isWindowClosing: false,
     });
     await flushAsync();
-    expect(adapter.activateTab).toHaveBeenCalledWith(WINDOW_ID, 3);
+    expect(adapter.activateTab).toHaveBeenCalledWith(WINDOW_ID, 3, expect.any(Function));
     expect(adapter.readWindowSnapshot).toHaveBeenCalledTimes(1);
 
     // The first activation is the bounded post-remove ambiguity allowance;
@@ -119,7 +119,7 @@ describe("WindowController bounded recovery details", () => {
       tabId: 1,
       isWindowClosing: false,
     });
-    expect(adapter.activateTab).toHaveBeenCalledWith(WINDOW_ID, 3);
+    expect(adapter.activateTab).toHaveBeenCalledWith(WINDOW_ID, 3, expect.any(Function));
 
     scheduler.entries[0].callback();
     await flushAsync();

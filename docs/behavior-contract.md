@@ -32,7 +32,7 @@ When the extension already has trustworthy in-memory knowledge of the active tab
 - debounce timers,
 - unrelated structural repair work.
 
-The focus handoff is latency-sensitive. Structural reconciliation follows separately.
+The focus handoff is latency-sensitive. Structural reconciliation follows separately. A retry after a rejected activation must preserve newer observed focus, even if Chrome may have selected that tab automatically, and must revalidate the target's window and anchor eligibility before issuing a new activation. Already-issued Chrome calls cannot be cancelled.
 
 A settled, verified window with a known anchor need not reconcile isolated title, favicon, audio, mute or auto-discardable metadata changes on a known ordinary content tab. Freshness evidence is still observed before this optimization. Navigation, anchor eligibility, unknown or combined structural changes, and pending repair/focus work remain on the normal event path.
 
@@ -48,7 +48,7 @@ Duplicate and orphan-anchor cleanup must preserve tabs when the currently commit
 
 Transient browser mutation failures must not be silently interpreted as success. If Chrome temporarily rejects a tab edit (for example while the user is dragging a tab), ZeuTab must either retry within a bounded policy or schedule bounded reconciliation so the window can converge later.
 
-Permanent or non-transient failures should not produce unbounded retry loops.
+Permanent or non-transient failures should not produce unbounded retry loops. During global startup, a malformed window must remain unverified without blocking healthy windows; incomplete discovery receives a bounded retry budget and stops on runtime disposal.
 
 ## Non-goals
 

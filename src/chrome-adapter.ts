@@ -395,16 +395,24 @@ export function createChromeAdapter(options: AdapterOptions = {}) {
         populate: true,
         windowTypes: [NORMAL_WINDOW_TYPE],
       }));
-      const windowBootstraps = liveWindows.map((liveWindow) => {
-        if (!isInteger(liveWindow?.id)) {
-          throw new TypeError("Chrome window bootstrap has no integer id");
+      const windowBootstraps: Array<WindowBootstrap & { windowId: number }> = [];
+      let incomplete = false;
+      for (const liveWindow of liveWindows) {
+        try {
+          if (!isInteger(liveWindow?.id)) {
+            throw new TypeError("Chrome window bootstrap has no integer id");
+          }
+          windowBootstraps.push({
+            windowId: liveWindow.id,
+            ...normalizeWindowBootstrap(liveWindow, liveWindow.id, provenance?.classify),
+          });
+        } catch {
+          // A transiently malformed window must not block healthy peers.
+          // Never seed the invalid window; let the runtime retry discovery.
+          incomplete = true;
         }
-        return {
-          windowId: liveWindow.id,
-          ...normalizeWindowBootstrap(liveWindow, liveWindow.id, provenance?.classify),
-        };
-      });
-      return outcome(MutationOutcomeKind.SUCCESS, { windowBootstraps });
+      }
+      return outcome(MutationOutcomeKind.SUCCESS, { windowBootstraps, incomplete });
     } catch {
       return fatal("bootstrap-read-failed");
     }
@@ -436,9 +444,20 @@ export function createChromeAdapter(options: AdapterOptions = {}) {
     return validateReturnedTab(result, { windowId, includeTabId: true });
   }
 
-  async function activateTab(windowId: number, tabId: number) {
+  async function activateTab(windowId: number, tabId: number, canRetry: () => boolean = () => true) {
+    let firstAttempt = true;
     const result = await runMutation(
-      () => withConsent(() => chromeApi.tabs.update(tabId, { active: true })),
+      async () => {
+        if (!firstAttempt) {
+          if (!canRetry()) throw new SemanticMutationError(MutationOutcomeKind.FATAL);
+          // A retry is a new mutation, not a continuation of an issued call.
+          // Revalidate the target and check focus ownership again after the reads.
+          await requireDestructiveTargets(windowId, [tabId], { requireAnchor: true });
+          if (!canRetry()) throw new SemanticMutationError(MutationOutcomeKind.FATAL);
+        }
+        firstAttempt = false;
+        return withConsent(() => chromeApi.tabs.update(tabId, { active: true }));
+      },
       { windowId, tabIds: [tabId] }
     );
     return validateReturnedTab(result, { windowId, tabId });

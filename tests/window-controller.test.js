@@ -90,7 +90,7 @@ describe("production WindowController", () => {
     expect(result.effects).toEqual([
       expect.objectContaining({ kind: "FocusKnownAnchor", tabId: 3 }),
     ]);
-    expect(adapter.activateTab).toHaveBeenCalledWith(WINDOW_ID, 3);
+    expect(adapter.activateTab).toHaveBeenCalledWith(WINDOW_ID, 3, expect.any(Function));
     expect(adapter.readWindowSnapshot).not.toHaveBeenCalled();
 
     await flushAsync();
@@ -116,8 +116,8 @@ describe("production WindowController", () => {
     await flushAsync();
 
     expect(adapter.activateTab.mock.calls.slice(0, 2)).toEqual([
-      [WINDOW_ID, 3],
-      [WINDOW_ID, 4],
+      [WINDOW_ID, 3, expect.any(Function)],
+      [WINDOW_ID, 4, expect.any(Function)],
     ]);
     expect(adapter.activateTab).toHaveBeenCalledTimes(2);
     expect(controller.getState().focusOperation).toBeNull();
@@ -153,8 +153,8 @@ describe("production WindowController", () => {
     expect(adapter.createRightmostAnchor).toHaveBeenCalledWith(WINDOW_ID, {
       active: false,
     });
-    expect(adapter.activateTab).toHaveBeenCalledWith(WINDOW_ID, 4);
-    expect(adapter.activateTab).not.toHaveBeenCalledWith(WINDOW_ID, 3);
+    expect(adapter.activateTab).toHaveBeenCalledWith(WINDOW_ID, 4, expect.any(Function));
+    expect(adapter.activateTab).not.toHaveBeenCalledWith(WINDOW_ID, 3, expect.any(Function));
   });
 
   test("delayed focus completion cannot overwrite newer activation evidence", async () => {
@@ -170,7 +170,7 @@ describe("production WindowController", () => {
       tabId: 1,
       isWindowClosing: false,
     });
-    expect(adapter.activateTab).toHaveBeenCalledWith(WINDOW_ID, 3);
+    expect(adapter.activateTab).toHaveBeenCalledWith(WINDOW_ID, 3, expect.any(Function));
 
     controller.dispatch({ kind: ControllerEventKind.TAB_ACTIVATED, tabId: 2 });
     focus.resolve(success());
@@ -508,7 +508,7 @@ describe("production WindowController", () => {
       tabId: 1,
       isWindowClosing: false,
     });
-    expect(firstAdapter.activateTab).toHaveBeenCalledWith(10, 3);
+    expect(firstAdapter.activateTab).toHaveBeenCalledWith(10, 3, expect.any(Function));
     expect(secondAdapter.activateTab).not.toHaveBeenCalled();
     expect(second.getState().activeTabId).toBe(20);
   });

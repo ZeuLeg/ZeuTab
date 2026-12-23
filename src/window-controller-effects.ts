@@ -21,6 +21,7 @@ interface EffectRunnerOptions {
   windowId: number;
   adapter: EffectAdapter;
   ownsFocusOperation: (effect: FocusOperation) => boolean;
+  captureFocusRetryGuard: (effect: FocusOperation) => () => boolean;
   ownsReconciliationOperation: (effect: ReconcileEffect) => boolean;
   isControllerReady: () => boolean;
   dispatchEvent: (event: ControllerEvent) => unknown;
@@ -87,6 +88,7 @@ export function createWindowControllerEffectRunner({
   windowId,
   adapter,
   ownsFocusOperation,
+  captureFocusRetryGuard,
   ownsReconciliationOperation,
   isControllerReady,
   dispatchEvent,
@@ -112,6 +114,7 @@ export function createWindowControllerEffectRunner({
   }
   for (const [name, callback] of Object.entries({
     ownsFocusOperation,
+    captureFocusRetryGuard,
     ownsReconciliationOperation,
     isControllerReady,
     dispatchEvent,
@@ -253,7 +256,7 @@ export function createWindowControllerEffectRunner({
     try {
       // Keep the latency-sensitive path direct. The production adapter performs
       // tabs.update({ active: true }) and validates returned tab/window identity.
-      const result = await adapter.activateTab(windowId, effect.tabId);
+      const result = await adapter.activateTab(windowId, effect.tabId, captureFocusRetryGuard(effect));
       completeFocus(effect, outcomeKind(result));
     } catch {
       completeFocus(effect, MutationOutcomeKind.FATAL);
@@ -309,7 +312,7 @@ export function createWindowControllerEffectRunner({
         completeFocus(effect, MutationOutcomeKind.SUCCESS);
         return;
       }
-      const activationResult = await adapter.activateTab(windowId, anchorTabId);
+      const activationResult = await adapter.activateTab(windowId, anchorTabId, captureFocusRetryGuard(effect));
       completeFocus(effect, outcomeKind(activationResult));
     } catch {
       completeFocus(effect, MutationOutcomeKind.FATAL);

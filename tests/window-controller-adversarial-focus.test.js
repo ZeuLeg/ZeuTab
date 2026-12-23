@@ -130,7 +130,7 @@ describe("WindowController adversarial focus races", () => {
       isWindowClosing: false,
     });
     await flushAsync();
-    expect(adapter.activateTab).toHaveBeenCalledWith(WINDOW_ID, 4);
+    expect(adapter.activateTab).toHaveBeenCalledWith(WINDOW_ID, 4, expect.any(Function));
 
     controller.dispatch({ kind: ControllerEventKind.TAB_ACTIVATED, tabId: 8 });
     activation.resolve({ kind: MutationOutcomeKind.WINDOW_GONE });

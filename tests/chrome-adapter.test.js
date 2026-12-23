@@ -274,6 +274,45 @@ describe("Chrome adapter mutations", () => {
     expect(chromeApi.windows.get).not.toHaveBeenCalled();
   });
 
+  test.each([
+    ["moved", { windowId: 20 }, MutationOutcomeKind.TAB_GONE],
+    ["navigated", { url: "https://example.test/content" }, MutationOutcomeKind.TAB_GONE],
+  ])("never reactivates a retry target that has %s", async (_name, changes, kind) => {
+    const chromeApi = setupChrome();
+    chromeApi.tabs.update.mockRejectedValueOnce(transientError());
+    const adapter = createChromeAdapter({
+      chromeApi,
+      sleep: async () => {
+        chromeApi.tabs.get.mockResolvedValue(tab(7, 0, { url: "chrome://newtab/", ...changes }));
+      },
+    });
+
+    await expect(adapter.activateTab(10, 7)).resolves.toMatchObject({ kind, attempts: 2 });
+    expect(chromeApi.tabs.update).toHaveBeenCalledTimes(1);
+  });
+
+  test("checks focus ownership again after retry target validation", async () => {
+    const chromeApi = setupChrome();
+    chromeApi.tabs.update.mockRejectedValueOnce(transientError());
+    const targetRead = createDeferred();
+    const validating = createDeferred();
+    let ownsFocus = true;
+    chromeApi.tabs.get.mockImplementationOnce(() => {
+      validating.resolve();
+      return targetRead.promise;
+    });
+    const adapter = createChromeAdapter({ chromeApi, sleep: async () => {} });
+    const pending = adapter.activateTab(10, 7, () => ownsFocus);
+    await validating.promise;
+    ownsFocus = false;
+    targetRead.resolve(tab(7, 0, { url: "chrome://newtab/" }));
+    await expect(pending).resolves.toMatchObject({
+      kind: MutationOutcomeKind.FATAL,
+      attempts: 2,
+    });
+    expect(chromeApi.tabs.update).toHaveBeenCalledTimes(1);
+  });
+
   test("does not report activation success when the returned tab moved windows", async () => {
     const chromeApi = setupChrome();
     chromeApi.tabs.update.mockResolvedValue({ id: 7, windowId: 20 });

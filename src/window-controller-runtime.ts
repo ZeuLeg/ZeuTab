@@ -31,6 +31,8 @@ interface PendingMove { windowId: number; sourceRecord: WindowRecord }
 // Browser/adapter errors may contain unexpected user-controlled details.
 // Keep diagnostics local and log only the operation and a fixed failure label.
 const REJECTED_OPERATION = "operation rejected";
+const BOOTSTRAP_RETRY_DELAY_MS = 100;
+const MAX_AUTOMATIC_BOOTSTRAP_RETRIES = 2;
 
 // An allowlist, not a denylist: unfamiliar or mixed Chrome update payloads
 // still reconcile. These fields do not change tab placement or navigation.
@@ -92,6 +94,8 @@ export function createWindowControllerRuntime({
   const nonNormalWindowIds = new Set<number>();
   let bootstrapPromise: Promise<void> | null = null;
   let bootstrapCompleted = false;
+  let bootstrapRetryTimer: ReturnType<typeof setTimeout> | null = null;
+  let bootstrapRetryCount = 0;
   let disposed = false;
 
   function createRecord(windowId: number) {
@@ -212,9 +216,25 @@ export function createWindowControllerRuntime({
     return result;
   }
 
+  function cancelBootstrapRetry() {
+    if (bootstrapRetryTimer !== null) clearTimeout(bootstrapRetryTimer);
+    bootstrapRetryTimer = null;
+  }
+
+  function scheduleBootstrapRetry() {
+    if (disposed || bootstrapCompleted || bootstrapRetryTimer !== null ||
+        bootstrapRetryCount >= MAX_AUTOMATIC_BOOTSTRAP_RETRIES) return;
+    bootstrapRetryTimer = setTimeout(() => {
+      bootstrapRetryTimer = null;
+      bootstrapRetryCount += 1;
+      void bootstrapAllWindows();
+    }, BOOTSTRAP_RETRY_DELAY_MS);
+  }
+
   function bootstrapAllWindows() {
     if (disposed || bootstrapCompleted) return Promise.resolve();
     if (bootstrapPromise) return bootstrapPromise;
+    cancelBootstrapRetry();
 
     const observedRevisions = new Map(
       [...records].map(([windowId, record]) => [
@@ -234,7 +254,7 @@ export function createWindowControllerRuntime({
           return;
         }
 
-        let malformedEntry = false;
+        let malformedEntry = result.incomplete === true;
         for (const bootstrap of result.windowBootstraps) {
           const { windowId } = bootstrap ?? {};
           if (
@@ -261,6 +281,7 @@ export function createWindowControllerRuntime({
       })
       .finally(() => {
         bootstrapPromise = null;
+        scheduleBootstrapRetry();
       });
 
     return bootstrapPromise;
@@ -581,6 +602,7 @@ export function createWindowControllerRuntime({
 
   function dispose() {
     disposed = true;
+    cancelBootstrapRetry();
     for (const [windowId, record] of records) discardRecord(windowId, record);
     pendingMovedTabSources.clear();
     pendingReplacementLookups.clear();
