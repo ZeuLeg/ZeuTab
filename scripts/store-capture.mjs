@@ -7,7 +7,7 @@ const lang=process.env.CAPTURE_LANG.startsWith('tr')?'tr':'en';
 const out='store-captures/'+lang;
 await mkdir(out,{recursive:true});
 const tr=lang==='tr';
-const pages=tr?{notes:['Notlar','İlk taslağı tamamla','Bir sonraki adımı planla'],reading:['Okuma listesi','Bugün okunacak makaleler','Daha sonra devam et'],project:['Proje','Yeni bir göreve başla','Kaldığın yerden devam et']}:{notes:['Notes','Finish the first draft','Plan the next step'],reading:['Reading list','Articles to read today','Continue later'],project:['Project','Start a new task','Continue where you left off']};
+const pages=tr?{notes:['Notlar','İlk taslağı tamamla','Bir sonraki adımı planla'],reading:['Okuma listesi','Bugün okunacak makaleler','Daha sonra devam et'],project:['Makale','Okumaya başla','Daha sonra okumak için kaydet']}:{notes:['Notes','Finish the first draft','Plan the next step'],reading:['Reading list','Articles to read today','Continue later'],project:['Article','Start reading','Save for later']};
 const server=createServer((req,res)=>{
  const p=pages[req.url.slice(1)]||pages.notes;
  res.setHeader('Content-Type','text/html; charset=utf-8');

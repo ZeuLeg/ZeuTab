@@ -26,8 +26,10 @@ jobs:
           unzip -q zeutab.zip -d "$RUNNER_TEMP/zeutab-extension"
       - name: Install isolated capture tools
         run: |
-          sudo apt-get update
-          sudo apt-get install -y xvfb imagemagick xdotool locales
+          if ! command -v xvfb-run >/dev/null || ! command -v import >/dev/null || ! command -v locale-gen >/dev/null; then
+            sudo apt-get update
+            sudo apt-get install -y xvfb imagemagick locales
+          fi
           sudo locale-gen en_US.UTF-8 tr_TR.UTF-8
       - name: Render real Chrome in two fresh profiles
         env:
