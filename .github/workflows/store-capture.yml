@@ -1,0 +1,53 @@
+name: ZeuTab store screenshot capture
+on:
+  push:
+    branches: ['work/store-screenshot-capture-20261223']
+permissions:
+  contents: read
+jobs:
+  capture:
+    runs-on: ubuntu-latest
+    timeout-minutes: 12
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38
+        with:
+          node-version: 24
+          cache: npm
+      - uses: browser-actions/setup-chrome@48ad923757ca74d66703209fe939badbdf80f2f4
+        id: chrome
+      - run: npm ci
+      - run: npm run package
+      - name: Verify package is identical to the submitted release
+        run: |
+          echo 'ec03100b5367362967fe7000283967abd3b3c93e87500c662e666d8bf565bba3  zeutab.zip' | sha256sum --check
+          unzip -q zeutab.zip -d "$RUNNER_TEMP/zeutab-extension"
+      - name: Install isolated capture tools
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y xvfb imagemagick xdotool locales
+          sudo locale-gen en_US.UTF-8 tr_TR.UTF-8
+      - name: Render real Chrome in two fresh profiles
+        env:
+          REAL_CHROME: ${{ steps.chrome.outputs.chrome-path }}
+          ZEUTAB_EXTENSION_PATH: ${{ runner.temp }}/zeutab-extension
+        run: |
+          chmod +x scripts/store-capture-chrome.sh
+          export CHROME_PATH="$PWD/scripts/store-capture-chrome.sh"
+          mkdir -p store-captures
+          for lang in en tr; do
+            if [ "$lang" = tr ]; then
+              export LANG=tr_TR.UTF-8 LC_ALL=tr_TR.UTF-8 LANGUAGE=tr CAPTURE_LANG=tr
+            else
+              export LANG=en_US.UTF-8 LC_ALL=en_US.UTF-8 LANGUAGE=en CAPTURE_LANG=en-US
+            fi
+            xvfb-run -a -s "-screen 0 1280x800x24 -nolisten tcp" node scripts/store-capture.mjs
+          done
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        if: always()
+        with:
+          name: zeutab-store-real-screenshots
+          path: store-captures/
+          if-no-files-found: error
