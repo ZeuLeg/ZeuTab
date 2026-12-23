@@ -2,6 +2,14 @@
 
 ## Unreleased
 
+## 1.2.2 · 2026-12-23
+
+- Respect newer tab selections when retrying a rejected activation; revalidate the retry target without adding reads to the initial focus path.
+- Initialize healthy windows independently and recover incomplete discovery within a bounded retry budget.
+- Preserve fresh bootstrap evidence against stale session hints, and avoid creating duplicate New Tabs when an anchor appears during a drag lock.
+- Simplify English and Turkish consent information, explain the browsing-history permission warning and withdrawal limits, handle loading and error states accurately, and improve language accessibility.
+- Add regression tests and diagnostic event tracing for the real-Chrome metadata performance test while retaining its zero-read requirement.
+
 - Defer `storage.session` active-tab recovery hint writes on `tabs.onActivated` until the window is verified as `normal`, and cache confirmed non-normal window IDs for the active worker lifetime to avoid repeated bootstrap queries.
 - Localize the privacy policy link on the consent page so it follows the active extension locale (`en` → `/privacy/`, `tr` → `/tr/privacy/`).
 

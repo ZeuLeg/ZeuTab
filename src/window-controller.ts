@@ -69,6 +69,13 @@ export function createWindowController({
     );
   }
 
+  function captureFocusRetryGuard(effect: FocusOperation) {
+    const activationRevision = state.activationRevision;
+    // Chrome does not identify whether onActivated was automatic or deliberate.
+    // Once the initial update has failed, prefer the newer observed focus.
+    return () => ownsFocusOperation(effect) && state.activationRevision === activationRevision;
+  }
+
   function ownsReconciliationOperation(effect: ReconcileEffect) {
     const operation = state.reconciliation.operation;
     return (
@@ -103,6 +110,7 @@ export function createWindowController({
     windowId,
     adapter,
     ownsFocusOperation,
+    captureFocusRetryGuard,
     ownsReconciliationOperation,
     isControllerReady: () => state.phase === ControllerPhase.READY,
     dispatchEvent: dispatchInternal,

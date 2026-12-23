@@ -1,7 +1,7 @@
 import { isAnchorTab, isCommittedAnchorTab } from "./anchor.js";
 import type { AnchorDisposition, AnchorProvenance } from "./anchor-provenance.js";
 import { CHROME_NEWTAB_URL, NORMAL_WINDOW_TYPE, isInteger } from "./constants.js";
-import { planReconciliation, type ReconcileTabSnapshot, type ReconcileWindowSnapshot } from "./reconcile-plan.js";
+import { planReconciliation, ReconcilePlanKind, type ReconcileTabSnapshot, type ReconcileWindowSnapshot } from "./reconcile-plan.js";
 import {
   DEFAULT_TAB_MUTATION_RETRY_POLICY,
   MutationOutcomeKind,
@@ -395,22 +395,31 @@ export function createChromeAdapter(options: AdapterOptions = {}) {
         populate: true,
         windowTypes: [NORMAL_WINDOW_TYPE],
       }));
-      const windowBootstraps = liveWindows.map((liveWindow) => {
-        if (!isInteger(liveWindow?.id)) {
-          throw new TypeError("Chrome window bootstrap has no integer id");
+      const windowBootstraps: Array<WindowBootstrap & { windowId: number }> = [];
+      let incomplete = false;
+      for (const liveWindow of liveWindows) {
+        try {
+          if (!isInteger(liveWindow?.id)) {
+            throw new TypeError("Chrome window bootstrap has no integer id");
+          }
+          windowBootstraps.push({
+            windowId: liveWindow.id,
+            ...normalizeWindowBootstrap(liveWindow, liveWindow.id, provenance?.classify),
+          });
+        } catch {
+          // A transiently malformed window must not block healthy peers.
+          // Never seed the invalid window; let the runtime retry discovery.
+          incomplete = true;
         }
-        return {
-          windowId: liveWindow.id,
-          ...normalizeWindowBootstrap(liveWindow, liveWindow.id, provenance?.classify),
-        };
-      });
-      return outcome(MutationOutcomeKind.SUCCESS, { windowBootstraps });
+      }
+      return outcome(MutationOutcomeKind.SUCCESS, { windowBootstraps, incomplete });
     } catch {
       return fatal("bootstrap-read-failed");
     }
   }
 
   async function createRightmostAnchor(windowId: number, { active = false } = {}) {
+    let attemptedCreation = false;
     const result = await runMutation(
       async () => {
         const snapshotResult = await readWindowSnapshot(windowId);
@@ -421,6 +430,16 @@ export function createChromeAdapter(options: AdapterOptions = {}) {
           throw new SemanticMutationError(MutationOutcomeKind.FATAL);
         }
 
+        // A drag lock can leave the original create plan waiting while the
+        // user opens a suitable New Tab. A retry is a new mutation; avoid a
+        // needless duplicate and let reconciliation use the newer snapshot.
+        if (
+          attemptedCreation &&
+          planReconciliation(snapshotResult.snapshot).kind !== ReconcilePlanKind.CREATE_ANCHOR
+        ) {
+          throw new SemanticMutationError(MutationOutcomeKind.TAB_GONE);
+        }
+        attemptedCreation = true;
         const created = await withConsent(() => chromeApi.tabs.create({
           windowId,
           index: snapshotResult.snapshot.tabs.length,
@@ -436,9 +455,20 @@ export function createChromeAdapter(options: AdapterOptions = {}) {
     return validateReturnedTab(result, { windowId, includeTabId: true });
   }
 
-  async function activateTab(windowId: number, tabId: number) {
+  async function activateTab(windowId: number, tabId: number, canRetry: () => boolean = () => true) {
+    let firstAttempt = true;
     const result = await runMutation(
-      () => withConsent(() => chromeApi.tabs.update(tabId, { active: true })),
+      async () => {
+        if (!firstAttempt) {
+          if (!canRetry()) throw new SemanticMutationError(MutationOutcomeKind.FATAL);
+          // A retry is a new mutation, not a continuation of an issued call.
+          // Revalidate the target and check focus ownership again after the reads.
+          await requireDestructiveTargets(windowId, [tabId], { requireAnchor: true });
+          if (!canRetry()) throw new SemanticMutationError(MutationOutcomeKind.FATAL);
+        }
+        firstAttempt = false;
+        return withConsent(() => chromeApi.tabs.update(tabId, { active: true }));
+      },
       { windowId, tabIds: [tabId] }
     );
     return validateReturnedTab(result, { windowId, tabId });

@@ -62,7 +62,7 @@ describe("active-anchor close replacement activation regression", () => {
     expect(chrome.createRightmostAnchor).toHaveBeenCalledWith(10, {
       active: false,
     });
-    expect(chrome.activateTab).toHaveBeenCalledWith(10, 4);
+    expect(chrome.activateTab).toHaveBeenCalledWith(10, 4, expect.any(Function));
   });
 
   test("a second newer activation still supersedes unresolved focused-anchor recovery", async () => {

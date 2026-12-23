@@ -44,3 +44,9 @@ button.secondary { background: Canvas; color: CanvasText; border-color: GrayText
 button:disabled { opacity: .45; cursor: default; }
 button:focus-visible, a:focus-visible { outline: 3px solid Highlight; outline-offset: 3px; }
 #error { color: CanvasText; font-weight: 600; }
+
+@media (max-width: 30rem) {
+    body { padding: 1rem .75rem; }
+    main { margin: 0 auto; padding: 1rem; }
+    .actions { align-items: stretch; flex-direction: column; }
+}

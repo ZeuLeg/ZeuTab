@@ -25,12 +25,15 @@ interface WindowRecord {
   verified: boolean;
   validationToken: object | null;
   validationPromise: Promise<boolean> | null;
+  bootstrapBackgroundTabIds: Set<number>;
 }
 interface PendingMove { windowId: number; sourceRecord: WindowRecord }
 
 // Browser/adapter errors may contain unexpected user-controlled details.
 // Keep diagnostics local and log only the operation and a fixed failure label.
 const REJECTED_OPERATION = "operation rejected";
+const BOOTSTRAP_RETRY_DELAY_MS = 100;
+const MAX_AUTOMATIC_BOOTSTRAP_RETRIES = 2;
 
 // An allowlist, not a denylist: unfamiliar or mixed Chrome update payloads
 // still reconcile. These fields do not change tab placement or navigation.
@@ -92,6 +95,8 @@ export function createWindowControllerRuntime({
   const nonNormalWindowIds = new Set<number>();
   let bootstrapPromise: Promise<void> | null = null;
   let bootstrapCompleted = false;
+  let bootstrapRetryTimer: ReturnType<typeof setTimeout> | null = null;
+  let bootstrapRetryCount = 0;
   let disposed = false;
 
   function createRecord(windowId: number) {
@@ -105,6 +110,7 @@ export function createWindowControllerRuntime({
       verified: false,
       validationToken: null,
       validationPromise: null,
+      bootstrapBackgroundTabIds: new Set(),
     };
     records.set(windowId, record);
     return record;
@@ -146,6 +152,21 @@ export function createWindowControllerRuntime({
       return false;
     }
 
+    // Only fresh bootstrap observations can prove that a later removal was
+    // of a tab already present alongside a different active tab. Preserve
+    // that evidence just until newer activation or detach events supersede it.
+    const state = record.controller.getState();
+    if (
+      state.eventRevision === observedRevision &&
+      state.activationRevision === 0 &&
+      Array.isArray(bootstrap.snapshot.tabs)
+    ) {
+      for (const tab of bootstrap.snapshot.tabs) {
+        if (isInteger(tab.id) && tab.id !== bootstrap.activeTabId) {
+          record.bootstrapBackgroundTabIds.add(tab.id);
+        }
+      }
+    }
     record.verified = true;
     record.validationToken = null;
     record.controller.dispatch({
@@ -212,9 +233,25 @@ export function createWindowControllerRuntime({
     return result;
   }
 
+  function cancelBootstrapRetry() {
+    if (bootstrapRetryTimer !== null) clearTimeout(bootstrapRetryTimer);
+    bootstrapRetryTimer = null;
+  }
+
+  function scheduleBootstrapRetry() {
+    if (disposed || bootstrapCompleted || bootstrapRetryTimer !== null ||
+        bootstrapRetryCount >= MAX_AUTOMATIC_BOOTSTRAP_RETRIES) return;
+    bootstrapRetryTimer = setTimeout(() => {
+      bootstrapRetryTimer = null;
+      bootstrapRetryCount += 1;
+      void bootstrapAllWindows();
+    }, BOOTSTRAP_RETRY_DELAY_MS);
+  }
+
   function bootstrapAllWindows() {
     if (disposed || bootstrapCompleted) return Promise.resolve();
     if (bootstrapPromise) return bootstrapPromise;
+    cancelBootstrapRetry();
 
     const observedRevisions = new Map(
       [...records].map(([windowId, record]) => [
@@ -234,7 +271,7 @@ export function createWindowControllerRuntime({
           return;
         }
 
-        let malformedEntry = false;
+        let malformedEntry = result.incomplete === true;
         for (const bootstrap of result.windowBootstraps) {
           const { windowId } = bootstrap ?? {};
           if (
@@ -261,6 +298,7 @@ export function createWindowControllerRuntime({
       })
       .finally(() => {
         bootstrapPromise = null;
+        scheduleBootstrapRetry();
       });
 
     return bootstrapPromise;
@@ -277,6 +315,7 @@ export function createWindowControllerRuntime({
     if (!routed) return;
     const record = records.get(activeInfo.windowId);
     if (!record) return;
+    record.bootstrapBackgroundTabIds.clear();
     writeVerifiedActiveHint(
       activeInfo.windowId,
       record,
@@ -295,10 +334,17 @@ export function createWindowControllerRuntime({
     const record = records.get(windowId) ?? getOrCreateRecord(windowId);
     if (!record) return;
 
+    const wasBootstrapBackground = record.bootstrapBackgroundTabIds.delete(tabId);
+    const activeAtRemoval = wasBootstrapBackground ? record.controller.getState().activeTabId : null;
+    const observedBackgroundAtBootstrap =
+      wasBootstrapBackground &&
+      isInteger(activeAtRemoval) &&
+      activeAtRemoval !== tabId;
     record.controller.dispatch({
       kind: ControllerEventKind.TAB_REMOVED,
       tabId,
       isWindowClosing: Boolean(removeInfo.isWindowClosing),
+      ...(observedBackgroundAtBootstrap ? { observedBackgroundAtBootstrap: true } : {}),
     });
 
     if (removeInfo.isWindowClosing) {
@@ -478,6 +524,7 @@ export function createWindowControllerRuntime({
     if (!isInteger(tabId) || !isInteger(detachInfo?.oldWindowId) || replacedTabIds.has(tabId)) return;
     const windowId = detachInfo.oldWindowId;
     const record = records.get(windowId);
+    record?.bootstrapBackgroundTabIds.delete(tabId);
     const detachedWasKnownAnchor =
       record?.verified === true &&
       record.controller.getState().anchorTabId === tabId;
@@ -502,6 +549,7 @@ export function createWindowControllerRuntime({
 
   function handleAttached(tabId: number, attachInfo: chrome.tabs.OnAttachedInfo) {
     if (!isInteger(tabId) || !isInteger(attachInfo?.newWindowId) || replacedTabIds.has(tabId)) return;
+    records.get(attachInfo.newWindowId)?.bootstrapBackgroundTabIds.delete(tabId);
     route(attachInfo.newWindowId, {
       kind: ControllerEventKind.TAB_ATTACHED,
       tabId,
@@ -581,6 +629,7 @@ export function createWindowControllerRuntime({
 
   function dispose() {
     disposed = true;
+    cancelBootstrapRetry();
     for (const [windowId, record] of records) discardRecord(windowId, record);
     pendingMovedTabSources.clear();
     pendingReplacementLookups.clear();

@@ -121,7 +121,7 @@ describe("WindowController adversarial lifecycle", () => {
       isWindowClosing: false,
     });
     await flushAsync();
-    expect(adapter.activateTab).toHaveBeenCalledWith(WINDOW_ID, 4);
+    expect(adapter.activateTab).toHaveBeenCalledWith(WINDOW_ID, 4, expect.any(Function));
 
     controller.dispatch({ kind: ControllerEventKind.WINDOW_REMOVED });
     activation.resolve(success());

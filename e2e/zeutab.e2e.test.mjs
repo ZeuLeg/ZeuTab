@@ -206,35 +206,109 @@ test("ZeuTab behavior contract in real Chrome", { timeout: 150000 }, async (t) =
         const original = owner.get;
         let reads = 0;
         let titleEvents = 0;
+        let pendingReads = 0;
+        let activitySequence = 0;
+        let startedAt = performance.now();
+        const timeline = [];
+        const record = (event, details = {}) => {
+          timeline.push({ seq: ++activitySequence, ms: Math.round(performance.now() - startedAt), event, ...details });
+        };
         const wrapper = function(...args) {
-          if (args[0] === windowId && args[1]?.populate === true) reads++;
-          return Reflect.apply(original, owner, args);
+          if (args[0] !== windowId || args[1]?.populate !== true) {
+            return Reflect.apply(original, owner, args);
+          }
+          const readId = ++reads;
+          pendingReads++;
+          record("read.start", { readId });
+          const finish = (outcome) => {
+            pendingReads--;
+            record("read.finish", { readId, outcome });
+          };
+          try {
+            const result = Reflect.apply(original, owner, args);
+            if (result && typeof result.then === "function") {
+              result.then(() => finish("resolved"), () => finish("rejected"));
+            } else {
+              finish("returned");
+            }
+            return result;
+          } catch (error) {
+            finish("threw");
+            throw error;
+          }
         };
         owner.get = wrapper;
         if (owner.get !== wrapper) throw new Error("Could not install test-only Chrome API counter");
-        const listener = (id, change) => {
-          if (id === tabId && Object.keys(change).length === 1 && typeof change.title === "string") titleEvents++;
+        const listeners = [];
+        const listen = (event, listener) => {
+          event.addListener(listener);
+          listeners.push([event, listener]);
         };
-        chrome.tabs.onUpdated.addListener(listener);
+        // Keep the diagnostic local to the synthetic fixture. Record event
+        // types and changed keys, not tab content/URLs. Listener registration
+        // order can put a read before its corresponding event observation.
+        listen(chrome.tabs.onUpdated, (id, change, tab) => {
+          if (tab.windowId !== windowId) return;
+          const keys = Object.keys(change).sort();
+          const titleOnly = id === tabId && keys.length === 1 && typeof change.title === "string";
+          if (titleOnly) titleEvents++;
+          record("tab.updated", { tabId: id, keys, titleOnly });
+        });
+        listen(chrome.tabs.onCreated, (tab) => {
+          if (tab.windowId === windowId) record("tab.created", { tabId: tab.id });
+        });
+        listen(chrome.tabs.onRemoved, (id, info) => {
+          if (info.windowId === windowId) record("tab.removed", { tabId: id });
+        });
+        listen(chrome.tabs.onActivated, (info) => {
+          if (info.windowId === windowId) record("tab.activated", { tabId: info.tabId });
+        });
+        listen(chrome.tabs.onMoved, (id, info) => {
+          if (info.windowId === windowId) record("tab.moved", { tabId: id });
+        });
+        listen(chrome.tabs.onDetached, (id, info) => {
+          if (info.oldWindowId === windowId) record("tab.detached", { tabId: id });
+        });
+        listen(chrome.tabs.onAttached, (id, info) => {
+          if (info.newWindowId === windowId) record("tab.attached", { tabId: id });
+        });
         globalThis.__zeutabMetadataProbe = {
-          read: () => ({ reads, titleEvents }),
-          reset: () => { reads = 0; titleEvents = 0; },
-          stop: () => { chrome.tabs.onUpdated.removeListener(listener); owner.get = original; },
+          read: (includeTimeline = false) => ({
+            reads, titleEvents, pendingReads, activitySequence,
+            ...(includeTimeline ? { timeline: [...timeline] } : {}),
+          }),
+          reset: () => {
+            if (pendingReads !== 0) return false;
+            reads = 0;
+            titleEvents = 0;
+            timeline.length = 0;
+            startedAt = performance.now();
+            return true;
+          },
+          stop: () => {
+            for (const [event, listener] of listeners) event.removeListener(listener);
+            owner.get = original;
+          },
         };
         // Positive control: verify the wrapper actually increments.
         await owner.get(windowId, { populate: true });
         return true;
       `);
       assert.ok((await driver.evaluate("return globalThis.__zeutabMetadataProbe.read();")).reads >= 1);
-      // Wait for initial structural/metadata activity to settle before reset.
-      // The two samples are test-only; they do not call a tab mutation.
+      // Require a quiet window for both tab events and read starts/finishes,
+      // not merely two equal read counts while a read may still be in flight.
+      // Reset atomically with the last sequence check in the test worker.
       await waitFor(async () => {
         const first = await driver.evaluate("return globalThis.__zeutabMetadataProbe.read();");
-        await sleep(250);
-        const second = await driver.evaluate("return globalThis.__zeutabMetadataProbe.read();");
-        return first.reads === second.reads;
+        if (first.pendingReads !== 0) return false;
+        await sleep(400);
+        return driver.evaluate(`
+          const probe = globalThis.__zeutabMetadataProbe;
+          const last = probe.read();
+          return last.activitySequence === ${first.activitySequence}
+            && last.pendingReads === 0 && probe.reset();
+        `);
       }, "Fixture window never settled");
-      await driver.evaluate("globalThis.__zeutabMetadataProbe.reset(); return true;");
       for (let index = 1; index <= 10; index++) {
         await page.evaluate(`document.title = "ZeuTab benchmark ${index}"; true;`);
         await waitFor(() => driver.evaluate(`
@@ -243,7 +317,7 @@ test("ZeuTab behavior contract in real Chrome", { timeout: 150000 }, async (t) =
         await sleep(35);
       }
       await sleep(150);
-      const measurement = await driver.evaluate("return globalThis.__zeutabMetadataProbe.read();");
+      const measurement = await driver.evaluate("return globalThis.__zeutabMetadataProbe.read(true);");
       console.log("ZEUTAB_REAL_METADATA_BENCHMARK", JSON.stringify(measurement));
       assert.equal(measurement.titleEvents, 10);
       assert.equal(measurement.reads, 0, "Title updates must not read an already-settled window");

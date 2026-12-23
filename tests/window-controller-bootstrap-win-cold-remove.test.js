@@ -57,6 +57,6 @@ describe("cold removal when bootstrap wins the worker-start race", () => {
     await flushAsync();
 
     expect(sessionStore.readActiveTabHint).toHaveBeenCalledWith(10);
-    expect(adapter.activateTab).toHaveBeenCalledWith(10, 3);
+    expect(adapter.activateTab).toHaveBeenCalledWith(10, 3, expect.any(Function));
   });
 });
