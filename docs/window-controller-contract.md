@@ -152,6 +152,8 @@ If an unseeded controller receives `TabRemoved(A)` while active identity is unkn
 
 There is a second startup race: top-level bootstrap may complete from post-removal live state before Chrome delivers the wake-triggering `onRemoved` callback. In that case the ready controller can have a seed-only active identity with `activationRevision === 0`. Because that bootstrap identity may postdate the removal, removing a different tab may still create the narrow cold-recovery candidate and consult the session hint. Once an actual `TabActivated` has advanced the activation revision, seed-only ambiguity no longer applies.
 
+When a fresh bootstrap snapshot actually included the removed tab alongside a different active tab, the observation predates the removal and establishes it was background at that point. The runtime retains that limited evidence in memory until newer activation or detach events supersede it. A removal with this evidence and a known different active tab must not consult a stale session hint for cold focus recovery. If the snapshot did not contain the removed ID or the bootstrap was stale, the existing cold-removal recovery remains available.
+
 After live normal-window verification:
 
 - a session hint not equal to A clears the candidate;

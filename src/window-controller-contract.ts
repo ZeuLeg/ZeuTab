@@ -44,7 +44,7 @@ export type ControllerEvent =
   | { kind: "BootstrapSeeded"; observedRevision: number; activeTabId: number | null; anchorTabId: number | null }
   | { kind: "ColdRemovalHint"; tabId: number; matches: boolean }
   | { kind: "TabActivated"; tabId: number }
-  | { kind: "TabRemoved"; tabId: number; isWindowClosing: boolean }
+  | { kind: "TabRemoved"; tabId: number; isWindowClosing: boolean; observedBackgroundAtBootstrap?: true }
   | { kind: "TabReplaced"; removedTabId: number; addedTabId: number; observedActive?: true }
   | { kind: "ReconciliationRequested"; reason?: string }
   | FocusCompleted | ReconcileCompleted
@@ -441,7 +441,8 @@ export function reduceWindowController(previousState: ControllerState, event: Co
       const seedOnlyIdentityMayPostdateRemoval =
         state.phase === ControllerPhase.READY &&
         state.activationRevision === 0 &&
-        !removedWasActive;
+        !removedWasActive &&
+        event.observedBackgroundAtBootstrap !== true;
 
       if (
         (state.phase === ControllerPhase.UNSEEDED &&

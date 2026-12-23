@@ -3,19 +3,25 @@
     "message": "ZeuTab"
   },
   "appDescription": {
-    "message": "Normal Chrome pencerelerinin en sağında bir gerçek Yeni Sekme hazır tutar."
+    "message": "Her normal Chrome penceresinin en sağında Chrome’un kendi Yeni Sekme sayfasını hazır tutar."
+  },
+  "consentLanguage": {
+    "message": "tr"
   },
   "consentHeading": {
-    "message": "ZeuTab’ı etkinleştirmeden önce"
+    "message": "Nasıl çalışır?"
   },
   "consentDescription": {
-    "message": "ZeuTab her normal pencerenin sağında bir gerçek Yeni Sekme tutar. Yeni Sekmeleri oluşturur, taşır ve yalnızca yeni oluşturulmuş olduğu bilinen fazladan sabitlenmemiş, gruplandırılmamış ve Bölünmüş Görünüm dışında kalan Yeni Sekmeleri kapatır. Geçmişi olabilecek sekmeleri korur. Aktif sekmeyi kapattığınızda odağı değiştirir."
+    "message": "ZeuTab gizli mod dışında, normal Chrome pencerelerinde çalışır. Chrome’un kendi Yeni Sekme sayfasını en sağda hazır tutar. Gerektiğinde Yeni Sekmeyi oluşturur veya en sağa taşır. Etkin sekmeyi kapattığınızda, güvenliyse Yeni Sekme’ye geçer."
+  },
+  "consentSafety": {
+    "message": "ZeuTab yalnızca kullanılmamış olduğu doğrulanan fazladan Yeni Sekmeleri veya başka pencereye taşıma sonrası tek başına kalan kullanılmamış Yeni Sekmeyi kapatabilir. Geçmişi olabilecek, sabitlenmiş, gruplandırılmış veya Bölünmüş Görünüm’deki sekmeleri korur."
+  },
+  "consentPrivacyHeading": {
+    "message": "Gizlilik"
   },
   "consentData": {
-    "message": "ZeuTab, gerçek Yeni Sekmeleri tanımak için açık sekme URL’lerini cihazda kontrol eder. Kurtarma için geçici sayısal sekme ve pencere kimliklerini kullanır. Tarama geçmişini saklamaz veya sekme verilerini dışarı göndermez."
-  },
-  "consentControl": {
-    "message": "Etkinleştirene kadar yönetim kapalı kalır. Onayınızı istediğiniz zaman buradan geri çekebilirsiniz. Onayın geri çekilmesi tek başına sekmeleri kapatmaz; Chrome’a önceden gönderilmiş işlemler tamamlanabilir."
+    "message": "Chrome, tarama geçmişiyle ilgili bir izin uyarısı gösterebilir. ZeuTab, açık ve yüklenmekte olan sekme adreslerini cihazınızda kontrol ederek Yeni Sekmeleri tanır. Tarama geçmişinizi kaydetmez, sekme verilerini dışarı göndermez. Onay tercihinizi cihazınızda saklar ve arka plan süreci yeniden başlarsa geçici sekme ve pencere numaralarını kullanır."
   },
   "consentPrivacy": {
     "message": "Gizlilik politikasını okuyun"
@@ -23,19 +29,37 @@
   "consentPrivacyUrl": {
     "message": "https://zeutab.zeuleg.dev/tr/privacy/"
   },
+  "consentControlHeading": {
+    "message": "Kontrol sizde"
+  },
+  "consentControl": {
+    "message": "Etkinleştirene kadar sekme yönetimi kapalıdır. ZeuTab’ı buradan kapatmak onayınızı geri çeker ve sekmeleri kapatmaz; Chrome’a önceden gönderilmiş işlemler tamamlanabilir. Tarayıcı düzeyindeki erişimi kaldırmak için eklentiyi Chrome’dan devre dışı bırakın veya kaldırın."
+  },
   "consentEnable": {
     "message": "ZeuTab’ı etkinleştir"
   },
   "consentDisable": {
-    "message": "Devre dışı bırak ve onayı geri çek"
+    "message": "ZeuTab’ı kapat"
   },
   "consentEnabled": {
-    "message": "Durum: Etkin"
+    "message": "Onay: Verildi"
   },
   "consentDisabled": {
-    "message": "Durum: Devre dışı"
+    "message": "Onay: Verilmedi"
+  },
+  "consentLoading": {
+    "message": "Onay durumu kontrol ediliyor…"
+  },
+  "consentSaving": {
+    "message": "Tercihiniz kaydediliyor…"
+  },
+  "consentUnknown": {
+    "message": "Onay durumu bilinmiyor"
+  },
+  "consentRetry": {
+    "message": "Tekrar dene"
   },
   "consentError": {
-    "message": "Ayar okunamadı veya güncellenemedi. Bu sayfayı yeniden açıp tekrar deneyin."
+    "message": "Tercihiniz okunamadı veya güncellenemedi. Güncel onay durumunu görmek için tekrar deneyin."
   }
 }

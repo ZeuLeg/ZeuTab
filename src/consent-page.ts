@@ -1,7 +1,9 @@
 import { CONSENT_KEY, CONSENT_VERSION, hasConsent } from "./consent.js";
 
 const message = (key: string) => chrome.i18n.getMessage(key);
-document.documentElement.lang = chrome.i18n.getUILanguage();
+// The resolved message locale follows Chrome's extension fallback, which can
+// differ from the browser UI language.
+document.documentElement.lang = message("consentLanguage") === "tr" ? "tr" : "en";
 document.querySelectorAll<HTMLElement>("[data-message]").forEach((element) => {
   const key = element.dataset["message"];
   if (key) element.textContent = message(key);
@@ -23,43 +25,57 @@ if (privacyUrl.startsWith("https://zeutab.zeuleg.dev/")) {
 }
 const enable = requireElement("enable", HTMLButtonElement);
 const disable = requireElement("disable", HTMLButtonElement);
+const retry = requireElement("retry", HTMLButtonElement);
 const status = requireElement("status", HTMLElement);
 const error = requireElement("error", HTMLElement);
-let busy = true;
+type Phase = "loading" | "saving" | "ready" | "error";
+let phase: Phase = "loading";
 let granted = false;
 let revision = 0;
 
 function render() {
-  status.textContent = message(granted ? "consentEnabled" : "consentDisabled");
-  enable.disabled = busy || granted;
-  disable.disabled = busy || !granted;
+  const key =
+    phase === "loading"
+      ? "consentLoading"
+      : phase === "saving"
+        ? "consentSaving"
+        : phase === "error"
+          ? "consentUnknown"
+          : granted ? "consentEnabled" : "consentDisabled";
+  status.textContent = message(key);
+  enable.disabled = phase !== "ready" || granted;
+  disable.disabled = phase !== "ready" || !granted;
+  retry.hidden = phase !== "error";
+  error.hidden = phase !== "error";
 }
 
 async function readState() {
+  phase = "loading";
+  render();
   const observedRevision = revision;
   try {
     const values = await chrome.storage.local.get(CONSENT_KEY);
     if (observedRevision === revision) granted = hasConsent(values[CONSENT_KEY]);
-    error.hidden = true;
-    busy = false;
+    phase = "ready";
   } catch {
-    error.hidden = false;
-    busy = true;
+    // A failed read cannot establish whether consent is on or off.
+    phase = "error";
   }
   render();
 }
 
 async function updateConsent(value: boolean) {
-  busy = true;
-  error.hidden = true;
+  if (phase !== "ready" || granted === value) return;
+  phase = "saving";
   render();
   try {
     if (value) await chrome.storage.local.set({ [CONSENT_KEY]: CONSENT_VERSION });
     else await chrome.storage.local.remove(CONSENT_KEY);
     await readState();
   } catch {
-    error.hidden = false;
-    busy = false;
+    // A failed write may leave the stored preference unknown. Verify it before
+    // offering either change again.
+    phase = "error";
     render();
   }
 }
@@ -73,4 +89,7 @@ chrome.storage.onChanged.addListener((changes, area) => {
 });
 enable.addEventListener("click", () => void updateConsent(true));
 disable.addEventListener("click", () => void updateConsent(false));
+retry.addEventListener("click", () => {
+  if (phase === "error") void readState();
+});
 void readState();

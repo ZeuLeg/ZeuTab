@@ -3,19 +3,25 @@
     "message": "ZeuTab"
   },
   "appDescription": {
-    "message": "Keeps a native New Tab ready at the far right of regular Chrome windows."
+    "message": "Keeps Chrome’s own New Tab page ready at the far right of each regular window."
+  },
+  "consentLanguage": {
+    "message": "en"
   },
   "consentHeading": {
-    "message": "Before enabling ZeuTab"
+    "message": "How ZeuTab works"
   },
   "consentDescription": {
-    "message": "ZeuTab keeps one native New Tab at the right of each regular window. It creates, moves and closes fresh duplicate unpinned, ungrouped New Tabs outside Split View (tabs with possible navigation history are preserved), and changes focus when you close the active tab."
+    "message": "ZeuTab works in regular Chrome windows, not Incognito. It keeps Chrome’s own New Tab page ready at the far right, creating or moving a New Tab when needed. When you close the active tab, ZeuTab switches to the New Tab if it can safely do so."
+  },
+  "consentSafety": {
+    "message": "ZeuTab may close only verified unused duplicate New Tabs or an unused New Tab left alone after moving a tab to another window. It preserves tabs with possible browsing history, as well as pinned or grouped tabs and tabs in Split View."
+  },
+  "consentPrivacyHeading": {
+    "message": "Privacy"
   },
   "consentData": {
-    "message": "To identify native New Tabs, ZeuTab checks open tab URLs locally. It uses temporary numeric tab and window identifiers for recovery. It does not store browsing history or send tab data anywhere."
-  },
-  "consentControl": {
-    "message": "Management remains off until you enable it. You can withdraw consent here at any time. Withdrawal itself does not close tabs; browser operations already submitted may finish."
+    "message": "Chrome may show a browsing history permission warning. ZeuTab checks current and loading tab addresses on your device to identify New Tabs. It does not store browsing history or send tab data anywhere. It stores your consent on your device and uses temporary tab and window numbers for recovery."
   },
   "consentPrivacy": {
     "message": "Read the privacy policy"
@@ -23,19 +29,37 @@
   "consentPrivacyUrl": {
     "message": "https://zeutab.zeuleg.dev/privacy/"
   },
+  "consentControlHeading": {
+    "message": "You’re in control"
+  },
+  "consentControl": {
+    "message": "Tab management stays off until you enable it. Turning ZeuTab off here withdraws your consent without closing tabs, although browser operations already submitted may finish. To remove browser-level access, disable or uninstall the extension in Chrome."
+  },
   "consentEnable": {
     "message": "Enable ZeuTab"
   },
   "consentDisable": {
-    "message": "Disable and withdraw consent"
+    "message": "Disable ZeuTab"
   },
   "consentEnabled": {
-    "message": "Status: Enabled"
+    "message": "Consent: Granted"
   },
   "consentDisabled": {
-    "message": "Status: Disabled"
+    "message": "Consent: Not granted"
+  },
+  "consentLoading": {
+    "message": "Checking consent…"
+  },
+  "consentSaving": {
+    "message": "Saving your choice…"
+  },
+  "consentUnknown": {
+    "message": "Consent status unknown"
+  },
+  "consentRetry": {
+    "message": "Try again"
   },
   "consentError": {
-    "message": "Could not read or update the setting. Please reopen this page and try again."
+    "message": "Could not read or update your choice. Try again to check the current consent status."
   }
 }

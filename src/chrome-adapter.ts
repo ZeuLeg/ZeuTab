@@ -1,7 +1,7 @@
 import { isAnchorTab, isCommittedAnchorTab } from "./anchor.js";
 import type { AnchorDisposition, AnchorProvenance } from "./anchor-provenance.js";
 import { CHROME_NEWTAB_URL, NORMAL_WINDOW_TYPE, isInteger } from "./constants.js";
-import { planReconciliation, type ReconcileTabSnapshot, type ReconcileWindowSnapshot } from "./reconcile-plan.js";
+import { planReconciliation, ReconcilePlanKind, type ReconcileTabSnapshot, type ReconcileWindowSnapshot } from "./reconcile-plan.js";
 import {
   DEFAULT_TAB_MUTATION_RETRY_POLICY,
   MutationOutcomeKind,
@@ -419,6 +419,7 @@ export function createChromeAdapter(options: AdapterOptions = {}) {
   }
 
   async function createRightmostAnchor(windowId: number, { active = false } = {}) {
+    let attemptedCreation = false;
     const result = await runMutation(
       async () => {
         const snapshotResult = await readWindowSnapshot(windowId);
@@ -429,6 +430,16 @@ export function createChromeAdapter(options: AdapterOptions = {}) {
           throw new SemanticMutationError(MutationOutcomeKind.FATAL);
         }
 
+        // A drag lock can leave the original create plan waiting while the
+        // user opens a suitable New Tab. A retry is a new mutation; avoid a
+        // needless duplicate and let reconciliation use the newer snapshot.
+        if (
+          attemptedCreation &&
+          planReconciliation(snapshotResult.snapshot).kind !== ReconcilePlanKind.CREATE_ANCHOR
+        ) {
+          throw new SemanticMutationError(MutationOutcomeKind.TAB_GONE);
+        }
+        attemptedCreation = true;
         const created = await withConsent(() => chromeApi.tabs.create({
           windowId,
           index: snapshotResult.snapshot.tabs.length,

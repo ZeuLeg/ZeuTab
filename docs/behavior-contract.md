@@ -48,6 +48,8 @@ Duplicate and orphan-anchor cleanup must preserve tabs when the currently commit
 
 Transient browser mutation failures must not be silently interpreted as success. If Chrome temporarily rejects a tab edit (for example while the user is dragging a tab), ZeuTab must either retry within a bounded policy or schedule bounded reconciliation so the window can converge later.
 
+Before retrying a rejected anchor creation, ZeuTab rechecks the live snapshot. If another suitable New Tab already exists, it abandons the old create plan and reconciles instead of creating a redundant tab.
+
 Permanent or non-transient failures should not produce unbounded retry loops. During global startup, a malformed window must remain unverified without blocking healthy windows; incomplete discovery receives a bounded retry budget and stops on runtime disposal.
 
 ## Non-goals

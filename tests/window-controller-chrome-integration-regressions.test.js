@@ -1,7 +1,9 @@
 import { describe, expect, test, vi } from "vitest";
 import { createChromeAdapter } from "../dist/src/chrome-adapter.js";
+import { createAnchorProvenance } from "../dist/src/anchor-provenance.js";
 import { createWindowController } from "../dist/src/window-controller.js";
 import { createWindowControllerRuntime } from "../dist/src/window-controller-runtime.js";
+import { createWindowControllerSessionStore } from "../dist/src/window-controller-session.js";
 import { ControllerEventKind } from "../dist/src/window-controller-contract.js";
 import { DOCUMENTED_TRANSIENT_TAB_EDIT_FRAGMENT } from "../dist/src/tab-mutation-policy.js";
 import { createDeferred } from "./support/deterministic-operations.js";
@@ -51,6 +53,162 @@ async function flushAsync() {
 }
 
 describe("Chrome adapter and controller integration regressions", () => {
+  test.each([true, false])(
+    "cold removal uses a stale session hint only where the bootstrap cannot establish that the removed tab was background (tab present: %s)",
+    async (wasPresentAtBootstrap) => {
+      const windowId = 10;
+      const key = "windowState:10";
+      const persisted = { [key]: { activeTabId: 1 } };
+      const storageSession = {
+        get: vi.fn(async (name) => ({ [name]: persisted[name] })),
+        set: vi.fn(async (values) => Object.assign(persisted, values)),
+        remove: vi.fn(async (name) => {
+          delete persisted[name];
+        }),
+      };
+      // The prior worker's active-tab update can fail and leave its old hint.
+      const previousStore = createWindowControllerSessionStore({
+        storageSession,
+      });
+      if (wasPresentAtBootstrap) {
+        storageSession.set.mockRejectedValueOnce(
+          new Error("session write failed")
+        );
+        await expect(
+          previousStore.writeActiveTabHint(windowId, 2)
+        ).rejects.toThrow("session write failed");
+      }
+      await previousStore.drain();
+      const sessionStore = createWindowControllerSessionStore({
+        storageSession,
+      });
+      const window = normalWindow(windowId, [
+        ...(wasPresentAtBootstrap ? [tab(1, 0, windowId)] : []),
+        tab(2, wasPresentAtBootstrap ? 1 : 0, windowId, { active: true }),
+        tab(3, wasPresentAtBootstrap ? 2 : 1, windowId, {
+          url: "chrome://newtab/",
+        }),
+      ]);
+      const chromeApi = mockChrome([window]);
+      const runtime = createWindowControllerRuntime({
+        adapter: createChromeAdapter({ chromeApi }),
+        sessionStore,
+      });
+      chromeApi.tabs.update.mockImplementation(async (id) => {
+        for (const item of window.tabs) item.active = item.id === id;
+        runtime.handleActivated({ windowId, tabId: id });
+        return window.tabs.find((item) => item.id === id);
+      });
+      try {
+        await runtime.bootstrapAllWindows();
+        await sessionStore.drain();
+        await flushAsync();
+        expect(runtime.getControllerState(windowId)).toMatchObject({
+          activeTabId: 2,
+          anchorTabId: 3,
+        });
+        expect(persisted[key]).toEqual({ activeTabId: 1 });
+
+        // In the first case, the live bootstrap proved tab 1 existed while
+        // another tab was active. In the second case, bootstrap was already
+        // post-removal, so the same hint can be valid cold-close evidence.
+        window.tabs = window.tabs
+          .filter((item) => item.id !== 1)
+          .map((item, index) => ({ ...item, index }));
+        await runtime.handleRemoved(1, { windowId, isWindowClosing: false });
+        await flushAsync();
+
+        if (wasPresentAtBootstrap) {
+          expect(chromeApi.tabs.update).not.toHaveBeenCalled();
+          expect(window.tabs.find((item) => item.active)?.id).toBe(2);
+        } else {
+          expect(chromeApi.tabs.update).toHaveBeenCalledExactlyOnceWith(3, {
+            active: true,
+          });
+          expect(window.tabs.find((item) => item.active)?.id).toBe(3);
+        }
+      } finally {
+        runtime.dispose();
+        await sessionStore.drain();
+      }
+    }
+  );
+
+  test.each([true, false])(
+    "a create retry does not create a duplicate when another anchor arrives during a drag lock (anchor arrives: %s)",
+    async (anchorArrives) => {
+      const windowId = 10;
+      const window = normalWindow(windowId, [
+        tab(1, 0, windowId, { active: true }),
+      ]);
+      const chromeApi = mockChrome([window]);
+      const provenance = createAnchorProvenance();
+      const retryPending = createDeferred();
+      const releaseRetry = createDeferred();
+      const adapter = createChromeAdapter({
+        chromeApi,
+        provenance,
+        sleep: async () => {
+          retryPending.resolve();
+          await releaseRetry.promise;
+        },
+      });
+      const runtime = createWindowControllerRuntime({
+        adapter,
+        provenance,
+        sessionStore: createSessionStore(),
+      });
+      chromeApi.tabs.create
+        .mockRejectedValueOnce(
+          new Error(DOCUMENTED_TRANSIENT_TAB_EDIT_FRAGMENT)
+        )
+        .mockImplementation(async (options) => {
+          const created = tab(3, window.tabs.length, windowId, {
+            url: options.url,
+          });
+          window.tabs.push(created);
+          runtime.handleCreated(created);
+          return created;
+        });
+      chromeApi.tabs.remove.mockImplementation(async (ids) => {
+        window.tabs = window.tabs
+          .filter((item) => !ids.includes(item.id))
+          .map((item, index) => ({ ...item, index }));
+        for (const id of ids)
+          void runtime.handleRemoved(id, { windowId, isWindowClosing: false });
+      });
+      try {
+        await runtime.bootstrapAllWindows();
+        await retryPending.promise;
+        expect(chromeApi.tabs.create).toHaveBeenCalledTimes(1);
+        if (anchorArrives) {
+          const userTab = tab(2, 1, windowId, { url: "chrome://newtab/" });
+          window.tabs.push(userTab);
+          runtime.handleCreated(userTab);
+        }
+        releaseRetry.resolve();
+        await flushAsync();
+        await flushAsync();
+
+        expect(chromeApi.tabs.create).toHaveBeenCalledTimes(
+          anchorArrives ? 1 : 2
+        );
+        expect(chromeApi.tabs.remove).not.toHaveBeenCalled();
+        expect(
+          window.tabs
+            .filter((item) => item.url === "chrome://newtab/")
+            .map((item) => item.id)
+        ).toEqual([anchorArrives ? 2 : 3]);
+        expect(runtime.getControllerState(windowId)?.anchorTabId).toBe(
+          anchorArrives ? 2 : 3
+        );
+      } finally {
+        releaseRetry.resolve();
+        runtime.dispose();
+      }
+    }
+  );
+
   test.each([
     [0, 3, 2],
     [1, 2, 1],
