@@ -61,5 +61,50 @@ try{
  state=await invariant();
  await waitFor(async()=> (await query()).some(t=>t.id===state.anchor.id&&t.active),'focus returned to ready tab',15000);
  await capture('03-after-close');
+
+ // Pause the exact packaged service worker only to photograph intermediate native
+ // browser states before its normal event handling. No release source is changed.
+ const withWorkerPaused=async(action)=>{
+  await browser.evaluateWorker('1');
+  const w=await waitFor(async()=>(await getTargets(browser.port)).find(t=>t.type==='service_worker'&&t.url.endsWith('/src/background.js')),'worker target');
+  const c=await CdpConnection.connect(w.webSocketDebuggerUrl);
+  let off,evaluation;
+  try{
+   await c.send('Debugger.enable');
+   const paused=new Promise(resolve=>{off=c.on('Debugger.paused',resolve);});
+   evaluation=c.send('Runtime.evaluate',{expression:'debugger; 0'});
+   await Promise.race([paused,sleep(7000).then(()=>{throw new Error('Worker did not pause for capture');})]);
+   await action();
+  }finally{
+   if(off)off();
+   await c.send('Debugger.resume').catch(()=>{});
+   if(evaluation)await evaluation.catch(()=>{});
+   await c.send('Debugger.disable').catch(()=>{});
+   c.close();
+  }
+ };
+ const rawCapture=async(name,details)=>{
+  await sleep(300);
+  execFileSync('import',['-window','root',out+'/'+name+'.png']);
+  evidence.push({name,workerPausedForTransientCapture:true,...details});
+ };
+ // Screen is 2560x1600, native Chrome is rendered at 2x. The ready tab
+ // is the third tab; drag its center to the far left in the real tab strip.
+ await withWorkerPaused(async()=>{
+  execFileSync('xdotool',['mousemove','--sync','1260','42','mousedown','1','sleep','0.25','mousemove','--sync','850','42','sleep','0.25','mousemove','--sync','145','42','sleep','0.35','mouseup','1']);
+  await rawCapture('05-dragged-left',{action:'native pointer drag from right to left'});
+ });
+ state=await invariant();
+ await waitFor(async()=> (await query()).some(t=>t.id===state.anchor.id&&t.active),'focus preserved after drag');
+ await capture('06-restored-right');
+ // Photograph two actual native New Tabs before resuming the already-loaded
+ // extension. Verify the worker observes and cleans up the fresh duplicate.
+ await withWorkerPaused(async()=>{
+  execFileSync('xdotool',['key','ctrl+t']);
+  await waitFor(async()=> (await getTargets(browser.port)).filter(t=>t.type==='page'&&ids.has(t.url)).length===2,'two native New Tabs appeared',8000);
+  await rawCapture('07-two-new-tabs',{action:'native Ctrl+T',nativeNewTabCount:2});
+ });
+ await invariant();
+ await capture('08-one-new-tab');
  await writeFile(out+'/evidence.json',JSON.stringify(evidence,null,2));
 }finally{await browser.close();server.close();}
