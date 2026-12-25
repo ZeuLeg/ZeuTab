@@ -8,6 +8,7 @@ interface CreationState {
   count: number;
   tabId: number | null;
   blocked: boolean;
+  duplicateRemoval?: true;
 }
 
 function creationState(value: unknown): CreationState | undefined {
@@ -15,8 +16,10 @@ function creationState(value: unknown): CreationState | undefined {
   if (!state || !isInteger(state.count) || state.count < 1 ||
       state.count > MAX_CONSECUTIVE_CREATIONS ||
       (state.tabId !== null && !isInteger(state.tabId)) ||
-      typeof state.blocked !== "boolean") return undefined;
-  return { count: state.count, tabId: state.tabId, blocked: state.blocked };
+      typeof state.blocked !== "boolean" ||
+      (state.duplicateRemoval !== undefined && state.duplicateRemoval !== true)) return undefined;
+  return { count: state.count, tabId: state.tabId, blocked: state.blocked,
+    ...(state.duplicateRemoval ? { duplicateRemoval: true } : {}) };
 }
 
 /**
@@ -95,7 +98,7 @@ export function createWindowControllerSessionStore({
       const stored = await withConsent(() => storage.get(key));
       const previous = creationState(stored[key]);
       if (previous?.blocked) return false;
-      const count = previous && (previous.tabId === null || backgroundCandidateIds.includes(previous.tabId))
+      const count = previous && (previous.tabId === null || previous.duplicateRemoval || backgroundCandidateIds.includes(previous.tabId))
         ? previous.count : 0;
       if (count >= MAX_CONSECUTIVE_CREATIONS) {
         await withConsent(() => storage.set({ [key]: { ...previous, count, blocked: true } }));
@@ -133,6 +136,33 @@ export function createWindowControllerSessionStore({
       if (!state || state.blocked || state.tabId !== null) return;
       if (state.count === 1) await withConsent(() => storage.remove(key));
       else await withConsent(() => storage.set({ [key]: { ...state, count: state.count - 1 } }));
+    });
+  }
+
+  // A duplicate closed by our own reconciliation is not user interaction.
+  // Mark only the currently tracked owned tab, before issuing the mutation.
+  // This is safety-budget evidence, never permission to close a tab.
+  function markAnchorDuplicateRemoval(windowId: number, tabIds: readonly number[]) {
+    return enqueue(windowId, async () => {
+      const key = creationKey(windowId);
+      const stored = await withConsent(() => storage.get(key));
+      const state = creationState(stored[key]);
+      if (!state || state.tabId === null || !tabIds.includes(state.tabId) ||
+          state.duplicateRemoval) return null;
+      await withConsent(() => storage.set({ [key]: { ...state, duplicateRemoval: true } }));
+      return state.tabId;
+    });
+  }
+
+  function cancelAnchorDuplicateRemoval(windowId: number, tabId: number) {
+    return enqueue(windowId, async () => {
+      const key = creationKey(windowId);
+      const stored = await withConsent(() => storage.get(key));
+      const state = creationState(stored[key]);
+      if (state?.tabId !== tabId || !state.duplicateRemoval) return;
+      await withConsent(() => storage.set({ [key]: {
+        count: state.count, tabId: state.tabId, blocked: state.blocked,
+      } }));
     });
   }
 
@@ -180,6 +210,8 @@ export function createWindowControllerSessionStore({
     reserveAnchorCreation,
     finishAnchorCreation,
     cancelAnchorCreation,
+    markAnchorDuplicateRemoval,
+    cancelAnchorDuplicateRemoval,
     noteAnchorInteraction,
     drain: () => Promise.allSettled([...chains.values()]).then(() => undefined),
   });

@@ -55,6 +55,7 @@ test("a redirecting extension cannot trigger unlimited ZeuTab creation and the c
         };
         const guardEvidence = value => value ? {
           count: value.count, tabId: value.tabId, blocked: value.blocked,
+          duplicateRemoval: value.duplicateRemoval === true,
         } : null;
         chrome.tabs.onCreated.addListener(t => record({ event: "created", ...tabEvidence(t) }));
         chrome.tabs.onUpdated.addListener((_id, change, t) =>
@@ -102,34 +103,64 @@ test("a redirecting extension cannot trigger unlimited ZeuTab creation and the c
       await waitFor(() => evaluate('return (await chrome.action.getBadgeText({})) === "" && (await chrome.action.getTitle({})) === chrome.i18n.getMessage("actionEnabled");'),
         "Active extension did not clear OFF");
       assert.equal(await evaluate('return (await chrome.action.getTitle({})) === chrome.i18n.getMessage("actionEnabled");'), true);
-      await waitFor(async () => newRedirectsInWindow(await sampleNow(), testWindowId).length >= 3,
-        "Three new redirected tabs were not observed in the consent window");
+      await waitFor(async () => (await sampleNow()).guards[`anchorCreation:${testWindowId}`]?.blocked === true,
+        "The redirect conflict did not reach the anchor-creation latch");
       await sleep(600);
       const after = await sampleNow();
-      // The contract is a cap per window, not a cap on other windows or
-      // pre-consent startup tabs. The actual conflict window must reach 3
-      // owned redirects and latch. Every newly redirected tab remains open.
       const newRedirects = after.tabs.filter(t => !baselineIds.has(t.id) && t.kind === "redirect");
       const testedRedirects = newRedirectsInWindow(after, testWindowId);
-      assert.equal(testedRedirects.length, 3);
-      for (const windowId of new Set(newRedirects.map(t => t.windowId))) {
-        assert.ok(newRedirectsInWindow(after, windowId).length <= 3,
-          `Window ${windowId} exceeded its three-new-tab limit`);
-      }
+      assert.ok(testedRedirects.length >= 1 && testedRedirects.length <= 3,
+        "The competing extension did not redirect one to three owned tabs");
       const guard = after.guards[`anchorCreation:${testWindowId}`];
       assert.equal(guard?.count, 3);
       assert.equal(guard?.blocked, true);
       const timeline = await page.evaluate("globalThis.__zeutabGuardProbe.events");
-      const ownedTabIds = new Set(timeline.filter(event => event.event === "guard" &&
-        event.windowId === testWindowId && Number.isInteger(event.value?.tabId))
-        .map(event => event.value.tabId));
-      assert.ok(testedRedirects.every(tab => ownedTabIds.has(tab.id)),
-        "Redirected tabs could not be traced to owned creation reservations");
+      const ownedByWindow = new Map();
+      for (const event of timeline) {
+        if (event.event !== "guard" || !Number.isInteger(event.value?.tabId)) continue;
+        if (!ownedByWindow.has(event.windowId)) ownedByWindow.set(event.windowId, new Set());
+        ownedByWindow.get(event.windowId).add(event.value.tabId);
+      }
+      const ownedTabIds = ownedByWindow.get(testWindowId) ?? new Set();
+      // Count actual owned creation callbacks, including a native duplicate
+      // removed before the competing extension could redirect it.
+      assert.equal(ownedTabIds.size, 3, "Exactly three owned creation attempts must complete");
+      const createdInTestWindow = timeline.filter(event => event.event === "created" &&
+        event.windowId === testWindowId && !baselineIds.has(event.id));
+      assert.equal(new Set(createdInTestWindow.map(event => event.id)).size, 3,
+        "Chrome observed more or fewer than three actual created tabs");
+      assert.ok(createdInTestWindow.every(event => ownedTabIds.has(event.id)));
+      for (const [windowId, ids] of ownedByWindow) {
+        assert.ok(ids.size <= 3, `Window ${windowId} exceeded its three-creation limit`);
+      }
+      for (const tab of newRedirects) {
+        assert.ok(ownedByWindow.get(tab.windowId)?.has(tab.id),
+          "A redirected tab could not be traced to an owned creation");
+      }
+      for (const id of ownedTabIds) {
+        if (after.tabs.some(tab => tab.id === id)) continue;
+        const evidence = timeline.filter(event => event.id === id &&
+          ["created", "updated"].includes(event.event));
+        const removed = timeline.find(event => event.event === "removed" && event.id === id);
+        assert.ok(removed && timeline.some(event => event.event === "guard" &&
+          event.windowId === testWindowId && event.value?.tabId === id &&
+          event.value.duplicateRemoval && event.ms <= removed.ms),
+          "An owned tab disappeared without a marked duplicate removal");
+        assert.ok(evidence.some(event => event.kind === "native") &&
+          evidence.every(event => [event.kind, event.pendingKind].every(kind =>
+            kind === "native" || kind === "empty")),
+          "A removed duplicate had non-native navigation evidence");
+      }
+      // No redirect that appeared in the event trace may be closed.
+      for (const event of timeline.filter(event => ownedTabIds.has(event.id) &&
+        (event.kind === "redirect" || event.pendingKind === "redirect"))) {
+        assert.ok(after.tabs.some(tab => tab.id === event.id), "Redirected content was removed");
+      }
       assert.ok(baseline.tabs.every(tab => after.tabs.some(t => t.id === tab.id)),
         "Existing content was unexpectedly closed");
       console.log("ZEUTAB_REDIRECT_GUARD", JSON.stringify({
         testWindowId, preConsentRedirects: baseline.tabs.filter(t => t.kind === "redirect"),
-        ownedRedirects: testedRedirects.map(t => t.id), guards: after.guards,
+        ownedRedirects: testedRedirects.map(t => t.id), ownedCreations: [...ownedTabIds], guards: after.guards,
       }));
       // None of those pages is removed when consent is revoked.
       await waitFor(() => page.evaluate('document.querySelector("#disable")?.disabled === false'), "Disable action not ready");

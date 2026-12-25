@@ -96,6 +96,18 @@ describe("anchor creation reservations", () => {
     expect(storage.state["anchorCreation:10"]).toBeUndefined();
   });
 
+  test("cancelling a failed duplicate removal preserves normal subsequent user closure", async () => {
+    const storage = createStorage();
+    const store = createWindowControllerSessionStore({ storageSession: storage });
+    expect(await store.reserveAnchorCreation(10, [])).toBe(true);
+    await store.finishAnchorCreation(10, 20);
+    expect(await store.markAnchorDuplicateRemoval(10, [21])).toBeNull();
+    expect(await store.markAnchorDuplicateRemoval(10, [20])).toBe(20);
+    await store.cancelAnchorDuplicateRemoval(10, 20);
+    expect(await store.reserveAnchorCreation(10, [])).toBe(true);
+    expect(storage.state["anchorCreation:10"].count).toBe(1);
+  });
+
   test("a closed window clears creation state and cannot acquire a late reservation", async () => {
     const storage = createStorage();
     const store = createWindowControllerSessionStore({ storageSession: storage });

@@ -67,7 +67,23 @@ function createFixture({ laggingCreationSnapshot = false } = {}) {
         if (n >= 6 && conflict.has(windowId)) runtime.dispose();
         return { ...created };
       }),
-      update: vi.fn(), move: vi.fn(), remove: vi.fn(),
+      update: vi.fn(),
+      move: vi.fn(async id => {
+        const w = wins.find(w => w.tabs.some(t => t.id === id));
+        const moved = w.tabs.find(t => t.id === id);
+        w.tabs = w.tabs.filter(t => t.id !== id);
+        w.tabs.push(moved);
+        w.tabs.forEach((t, i) => { t.index = i; });
+        return { ...moved };
+      }),
+      remove: vi.fn(async ids => {
+        for (const id of [].concat(ids)) {
+          const w = wins.find(w => w.tabs.some(t => t.id === id));
+          w.tabs = w.tabs.filter(t => t.id !== id);
+          w.tabs.forEach((t, i) => { t.index = i; });
+          await runtime.handleRemoved(id, { windowId: w.id, isWindowClosing: false });
+        }
+      }),
     },
   };
   let store;
@@ -198,6 +214,58 @@ describe("anchor creation circuit breaker", () => {
       await f.store.drain();
       expect(f.counts.get(10)).toBe(3);
       expect(f.state["anchorCreation:10"].blocked).toBe(true);
+    } finally { await f.stop(); }
+  });
+
+  test("automatic native duplicate cleanup does not replenish the creation budget after worker restart", async () => {
+    const f = createFixture();
+    f.conflict.clear();
+    await f.start();
+    try {
+      const first = f.wins[0].tabs.at(-1);
+      f.updated(10, first.id, redirected);
+      await settle();
+      await f.store.drain();
+      const second = f.wins[0].tabs.at(-1);
+      expect(f.counts.get(10)).toBe(2);
+      // Chrome 115 briefly reports the previous candidate as native again.
+      // It has navigation history and is protected; the second owned,
+      // committed fresh NTP is the duplicate selected for safe cleanup.
+      f.updated(10, first.id, native);
+      await settle();
+      await f.store.drain();
+      expect(f.chromeApi.tabs.remove).toHaveBeenCalledWith([second.id]);
+      expect(f.wins[0].tabs.some(t => t.id === second.id)).toBe(false);
+      await f.stop();
+      await f.start();
+      f.updated(10, first.id, redirected);
+      await settle();
+      await f.store.drain();
+      expect(f.counts.get(10)).toBe(3);
+      const third = f.wins[0].tabs.at(-1);
+      f.updated(10, third.id, redirected);
+      await settle();
+      await f.store.drain();
+      expect(f.counts.get(10)).toBe(3);
+      expect(f.state["anchorCreation:10"].blocked).toBe(true);
+      expect(f.wins[0].tabs.map(t => t.url)).toEqual([ordinary, redirected, redirected]);
+    } finally { await f.stop(); }
+  });
+
+  test("explicit user close of a native anchor permits normal reopening", async () => {
+    const f = createFixture();
+    f.conflict.clear();
+    await f.start();
+    try {
+      for (let i = 0; i < 5; i++) {
+        const anchor = f.wins[0].tabs.at(-1);
+        f.wins[0].tabs.pop();
+        await f.runtime.handleRemoved(anchor.id, { windowId: 10, isWindowClosing: false });
+        await settle();
+        await f.store.drain();
+      }
+      expect(f.counts.get(10)).toBe(6);
+      expect(f.wins[0].tabs.at(-1).url).toBe(native);
     } finally { await f.stop(); }
   });
 

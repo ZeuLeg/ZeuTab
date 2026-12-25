@@ -30,7 +30,7 @@ interface AdapterOptions {
   chromeApi?: Pick<typeof chrome, "tabs" | "windows">;
   isActive?: () => boolean;
   provenance?: AnchorProvenance;
-  sessionStore?: Pick<SessionStore, "reserveAnchorCreation" | "finishAnchorCreation" | "cancelAnchorCreation">;
+  sessionStore?: Pick<SessionStore, "reserveAnchorCreation" | "finishAnchorCreation" | "cancelAnchorCreation" | "markAnchorDuplicateRemoval" | "cancelAnchorDuplicateRemoval">;
   retryPolicy?: RetryOptions;
   sleep?: NonNullable<RetryOptions["sleep"]>;
 }
@@ -535,8 +535,15 @@ export function createChromeAdapter(options: AdapterOptions = {}) {
       return fatal("invalid-tab-ids", { attempts: 0 });
     }
 
+    let markedOwnedTab: number | null = null;
+    let issuedRemoval = false;
     const result = await runMutation(
       async () => {
+        // Mark the exact owned candidate before obtaining fresh destructive
+        // evidence, so the storage await cannot stale that evidence.
+        if (sessionStore && markedOwnedTab === null) {
+          markedOwnedTab = await sessionStore.markAnchorDuplicateRemoval(windowId, ids);
+        }
         // Re-plan from one fresh populated window inside every retry. Closing
         // requires stronger evidence than recognizing a prospective anchor.
         const observation = await readWindowSnapshot(windowId, {
@@ -559,10 +566,20 @@ export function createChromeAdapter(options: AdapterOptions = {}) {
         ) {
           throw new SemanticMutationError(MutationOutcomeKind.TAB_GONE);
         }
+        issuedRemoval = true;
         return withConsent(() => chromeApi.tabs.remove(ids));
       },
       { windowId, tabIds: ids }
     );
+    if (sessionStore && markedOwnedTab !== null && result.kind !== MutationOutcomeKind.SUCCESS) {
+      // A failed validation or a definite surviving tab must not cause a
+      // subsequent ordinary user closure to look like our own removal.
+      const observation = issuedRemoval ? await readWindowSnapshot(windowId) : null;
+      if (!issuedRemoval || (observation?.kind === MutationOutcomeKind.SUCCESS &&
+          observation.snapshot.tabs.some(tab => tab.id === markedOwnedTab))) {
+        await sessionStore.cancelAnchorDuplicateRemoval(windowId, markedOwnedTab);
+      }
+    }
     return stripMutationValue(result);
   }
 
