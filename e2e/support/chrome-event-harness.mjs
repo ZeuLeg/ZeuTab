@@ -335,9 +335,11 @@ async function cleanUpChrome(chrome, profileDir) {
 export async function launchChromeWithExtension({
   extensionPath,
   workerSuffix,
+  additionalExtensionPaths = [],
   profilePrefix = "zeutab-event-lab-",
 }) {
   const chromePath = process.env.CHROME_PATH || "google-chrome";
+  const extensionPaths = [extensionPath, ...additionalExtensionPaths].join(",");
   const profileDir = await mkdtemp(path.join(os.tmpdir(), profilePrefix));
   const stderr = [];
   let chrome;
@@ -352,8 +354,8 @@ export async function launchChromeWithExtension({
         "--no-default-browser-check",
         "--disable-background-networking",
         "--disable-component-update",
-        `--disable-extensions-except=${extensionPath}`,
-        `--load-extension=${extensionPath}`,
+        `--disable-extensions-except=${extensionPaths}`,
+        `--load-extension=${extensionPaths}`,
         `--user-data-dir=${profileDir}`,
         "--remote-debugging-port=0",
         "about:blank",

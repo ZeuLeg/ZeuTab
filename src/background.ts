@@ -4,12 +4,26 @@ import { createWindowControllerRuntime } from "./window-controller-runtime.js";
 import { createWindowControllerSessionStore } from "./window-controller-session.js";
 import { CONSENT_KEY, ONBOARDING_KEY, createConsentGate, hasConsent } from "./consent.js";
 
+// No tab APIs are needed for the toolbar status. Serialize updates so a slow
+// Chrome action call from an old consent generation cannot leave a stale badge.
+let actionUpdates = Promise.resolve();
+function updateAction(active: boolean) {
+  actionUpdates = actionUpdates.then(async () => {
+    const results = await Promise.allSettled([
+      chrome.action.setBadgeBackgroundColor({ color: "#64748b" }),
+      chrome.action.setBadgeText({ text: active ? "" : "OFF" }),
+      chrome.action.setTitle({ title: chrome.i18n.getMessage(active ? "actionEnabled" : "actionDisabled") }),
+    ]);
+    if (results.some(result => result.status === "rejected")) throw new Error("ZeuTab action update failed");
+  }).catch(() => console.warn("ZeuTab action status operation failed"));
+}
+
 const gate = createConsentGate({
   load: async () => (await chrome.storage.local.get(CONSENT_KEY))[CONSENT_KEY],
   start(isActive) {
     const provenance = createAnchorProvenance({ isActive });
-    const adapter = createChromeAdapter({ isActive, provenance });
     const sessionStore = createWindowControllerSessionStore({ isActive });
+    const adapter = createChromeAdapter({ isActive, provenance, sessionStore });
     const runtime = createWindowControllerRuntime({ adapter, sessionStore, provenance });
     void runtime.bootstrapAllWindows();
     return {
@@ -22,6 +36,7 @@ const gate = createConsentGate({
   },
   clearSession: () => chrome.storage.session.clear(),
   onError: () => console.warn("ZeuTab consent state operation failed"),
+  onState: updateAction,
 });
 
 // MV3 listeners must be registered synchronously on every worker start.
@@ -52,7 +67,7 @@ chrome.tabs.onActivated.addListener((activeInfo) => {
 });
 chrome.windows.onCreated.addListener((window) => {
   gate.route((runtime) => runtime.handleWindowCreated(window));
-});
+}, { windowTypes: ["normal"] });
 chrome.windows.onRemoved.addListener((windowId) => {
   gate.route((runtime) => runtime.handleWindowRemoved(windowId));
 });

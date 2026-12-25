@@ -50,6 +50,8 @@ Transient browser mutation failures must not be silently interpreted as success.
 
 Before retrying a rejected anchor creation, ZeuTab rechecks the live snapshot. If another suitable New Tab already exists, it abandons the old create plan and reconciles instead of creating a redundant tab.
 
+If a competing extension redirects the background New Tabs created by ZeuTab before the user interacts with them, stop automated creation in that window after three consecutive attempts. Preserve redirected content, continue managing other windows, and retain the safety limit across service-worker restarts. A live, committed foreground native New Tab permits safe recovery; toggling consent also starts a new session. This protection uses temporary numeric window/tab IDs and counts, not URLs or browsing history. Chrome does not distinguish all user actions from other extensions’ actions; the safeguard is for repeated background redirects rather than a blanket limit on legitimate new-tab use.
+
 Permanent or non-transient failures should not produce unbounded retry loops. During global startup, a malformed window must remain unverified without blocking healthy windows; incomplete discovery receives a bounded retry budget and stops on runtime disposal.
 
 ## Non-goals

@@ -1,4 +1,4 @@
-import { isAnchorTab, isNewTabUrl } from "./anchor.js";
+import { isAnchorTab, isCommittedAnchorTab, isNewTabUrl } from "./anchor.js";
 import type { AnchorProvenance } from "./anchor-provenance.js";
 import { NORMAL_WINDOW_TYPE, isInteger } from "./constants.js";
 import type { ChromeAdapter, WindowBootstrap } from "./chrome-adapter.js";
@@ -398,7 +398,13 @@ export function createWindowControllerRuntime({
       ) {
         return;
       }
-      return sessionStore.writeActiveTabHint(windowId, tabId);
+      const write = sessionStore.writeActiveTabHint(windowId, tabId);
+      // Record genuine foreground interaction before future create attempts.
+      if (sessionStore.noteAnchorInteraction) {
+        ignorePromise(sessionStore.noteAnchorInteraction(windowId, tabId), logger,
+          "ZeuTab anchor creation interaction failed:");
+      }
+      return write;
     };
     // For a warm record, enqueue immediately, ahead of any later removal.
     // For a cold record, never write a hint until normal-window validation.
@@ -480,10 +486,33 @@ export function createWindowControllerRuntime({
     })(), logger, "ZeuTab replacement lookup failed:");
   }
 
+  function noteNativeRecovery(tab: chrome.tabs.Tab) {
+    if (!tab.active || !isInteger(tab.id) || !isCommittedAnchorTab(tab) ||
+        !sessionStore.noteAnchorInteraction) return;
+    const tabId = tab.id;
+    const record = records.get(tab.windowId);
+    if (!record) return;
+    const note = () => {
+      if (disposed || records.get(tab.windowId) !== record || !record.verified) return;
+      return sessionStore.noteAnchorInteraction(tab.windowId, tabId, true, async () => {
+        // A delayed event that used to show a native NTP must not release
+        // a latched window. Recheck the live committed foreground page.
+        const current = await adapter.readTabAnchorStatus(tabId, { committedOnly: true });
+        return !disposed && records.get(tab.windowId) === record &&
+          current.kind === MutationOutcomeKind.SUCCESS &&
+          current.windowId === tab.windowId && current.active && current.isAnchor;
+      });
+    };
+    ignorePromise(record.verified ? Promise.resolve(note()) :
+      ensureWindowValidated(tab.windowId, record).then(note), logger,
+      "ZeuTab anchor creation recovery failed:");
+  }
+
   function handleCreated(tab: chrome.tabs.Tab) {
     if (!isInteger(tab?.windowId) || (isInteger(tab.id) && replacedTabIds.has(tab.id))) return;
     provenance?.created(tab);
     route(tab.windowId, { kind: ControllerEventKind.TAB_CREATED });
+    noteNativeRecovery(tab);
   }
 
   function handleUpdated(tabId: number, changeInfo: chrome.tabs.OnUpdatedInfo, tab: chrome.tabs.Tab) {
@@ -513,6 +542,7 @@ export function createWindowControllerRuntime({
       tabId,
       anchorStatus: isAnchorTab(tab) ? "anchor" : "not-anchor",
     });
+    noteNativeRecovery(tab);
   }
 
   function handleMoved(tabId: number, moveInfo: chrome.tabs.OnMovedInfo) {

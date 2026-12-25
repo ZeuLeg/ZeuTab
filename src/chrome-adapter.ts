@@ -1,5 +1,6 @@
-import { isAnchorTab, isCommittedAnchorTab } from "./anchor.js";
+import { isAnchorTab, isCommittedAnchorTab, isUserOrganizedTab } from "./anchor.js";
 import type { AnchorDisposition, AnchorProvenance } from "./anchor-provenance.js";
+import type { SessionStore } from "./window-controller-session.js";
 import { CHROME_NEWTAB_URL, NORMAL_WINDOW_TYPE, isInteger } from "./constants.js";
 import { planReconciliation, ReconcilePlanKind, type ReconcileTabSnapshot, type ReconcileWindowSnapshot } from "./reconcile-plan.js";
 import {
@@ -29,6 +30,7 @@ interface AdapterOptions {
   chromeApi?: Pick<typeof chrome, "tabs" | "windows">;
   isActive?: () => boolean;
   provenance?: AnchorProvenance;
+  sessionStore?: Pick<SessionStore, "reserveAnchorCreation" | "finishAnchorCreation" | "cancelAnchorCreation">;
   retryPolicy?: RetryOptions;
   sleep?: NonNullable<RetryOptions["sleep"]>;
 }
@@ -198,6 +200,7 @@ export function createChromeAdapter(options: AdapterOptions = {}) {
     chromeApi = globalThis.chrome,
     isActive = () => true,
     provenance,
+    sessionStore,
     retryPolicy = DEFAULT_TAB_MUTATION_RETRY_POLICY,
     sleep,
   } = options;
@@ -318,16 +321,21 @@ export function createChromeAdapter(options: AdapterOptions = {}) {
   }
 
   function readWindowSnapshot(windowId: number, options: { includeCommitEvidence: true }): Promise<AdapterResult<{ snapshot: ReconcileWindowSnapshot; committedAnchorIds: Set<number> }>>;
-  function readWindowSnapshot(windowId: number, options?: { includeCommitEvidence?: boolean }): Promise<AdapterResult<{ snapshot: ReconcileWindowSnapshot; committedAnchorIds?: Set<number> }>>;
+  function readWindowSnapshot(windowId: number, options?: { includeCommitEvidence?: boolean; includeCreationEvidence?: boolean }): Promise<AdapterResult<{ snapshot: ReconcileWindowSnapshot; committedAnchorIds?: Set<number>; suspectTabIds?: number[] }>>;
   async function readWindowSnapshot(
     windowId: number,
-    { includeCommitEvidence = false } = {}
-  ): Promise<AdapterResult<{ snapshot: ReconcileWindowSnapshot; committedAnchorIds?: Set<number> }>> {
+    { includeCommitEvidence = false, includeCreationEvidence = false } = {}
+  ): Promise<AdapterResult<{ snapshot: ReconcileWindowSnapshot; committedAnchorIds?: Set<number>; suspectTabIds?: number[] }>> {
     try {
       const liveWindow = await withConsent(() => chromeApi.windows.get(windowId, { populate: true }));
       const snapshot = normalizeWindowSnapshot(liveWindow, windowId, provenance?.classify);
       return outcome(MutationOutcomeKind.SUCCESS, {
         snapshot,
+        ...(includeCreationEvidence ? {
+          suspectTabIds: (liveWindow.tabs ?? [])
+            .filter(tab => !tab.active && !isUserOrganizedTab(tab) && !isAnchorTab(tab))
+            .map(tab => tab.id).filter(isInteger),
+        } : {}),
         ...(includeCommitEvidence
           ? {
               committedAnchorIds: new Set(
@@ -345,11 +353,11 @@ export function createChromeAdapter(options: AdapterOptions = {}) {
   // Read the moved tab after onAttached. A New Tab being moved must not
   // trigger cleanup of an intentionally empty source window, even when its
   // controller has not finished discovering the anchor identity.
-  async function readTabAnchorStatus(tabId: number) {
+  async function readTabAnchorStatus(tabId: number, { committedOnly = false } = {}) {
     const result = await inspectTab(tabId);
     if (result.kind !== MutationOutcomeKind.SUCCESS) return result;
     return outcome(MutationOutcomeKind.SUCCESS, {
-      isAnchor: isAnchorTab(result.tab),
+      isAnchor: committedOnly ? isCommittedAnchorTab(result.tab) : isAnchorTab(result.tab),
       windowId: result.tab.windowId,
       active: result.tab.active === true,
     });
@@ -418,11 +426,27 @@ export function createChromeAdapter(options: AdapterOptions = {}) {
     }
   }
 
+  const creatingWindows = new Set<number>();
+
   async function createRightmostAnchor(windowId: number, { active = false } = {}) {
+    // Focus recovery can supersede reconciliation while its Chrome call is
+    // still outstanding. Share the same reservation in a window.
+    if (sessionStore && creatingWindows.has(windowId)) return fatal("anchor-creation-in-flight");
+    creatingWindows.add(windowId);
+    try {
+      return await createAnchor(windowId, active);
+    } finally {
+      creatingWindows.delete(windowId);
+    }
+  }
+
+  async function createAnchor(windowId: number, active: boolean) {
     let attemptedCreation = false;
+    let reserved = false;
+    let retryFoundAnchor = false;
     const result = await runMutation(
       async () => {
-        const snapshotResult = await readWindowSnapshot(windowId);
+        const snapshotResult = await readWindowSnapshot(windowId, { includeCreationEvidence: Boolean(sessionStore) });
         if (snapshotResult.kind !== MutationOutcomeKind.SUCCESS) {
           throw new SemanticMutationError(snapshotResult.kind);
         }
@@ -437,7 +461,12 @@ export function createChromeAdapter(options: AdapterOptions = {}) {
           attemptedCreation &&
           planReconciliation(snapshotResult.snapshot).kind !== ReconcilePlanKind.CREATE_ANCHOR
         ) {
+          retryFoundAnchor = true;
           throw new SemanticMutationError(MutationOutcomeKind.TAB_GONE);
+        }
+        if (sessionStore && !reserved) {
+          reserved = await sessionStore.reserveAnchorCreation(windowId, snapshotResult.suspectTabIds ?? []);
+          if (!reserved) throw new SemanticMutationError(MutationOutcomeKind.FATAL);
         }
         attemptedCreation = true;
         const created = await withConsent(() => chromeApi.tabs.create({
@@ -447,11 +476,17 @@ export function createChromeAdapter(options: AdapterOptions = {}) {
           active,
         }));
         provenance?.ownedCreated(created);
+        if (sessionStore && created && isInteger(created.id) && created.windowId === windowId) {
+          await sessionStore.finishAnchorCreation(windowId, created.id);
+        }
         return created;
       },
       { windowId }
     );
 
+    if (reserved && (retryFoundAnchor || result.kind === MutationOutcomeKind.TRANSIENT_EXHAUSTED)) {
+      await sessionStore?.cancelAnchorCreation(windowId);
+    }
     return validateReturnedTab(result, { windowId, includeTabId: true });
   }
 
