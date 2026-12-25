@@ -2,6 +2,15 @@
 
 ## Unreleased
 
+## 1.2.3 (release candidate)
+
+- Stop repeated automated New Tab creation after three consecutive redirects by competing New Tab extensions, retaining the per-window limit across service-worker restarts and extension-owned native duplicate cleanup.
+- Show an OFF toolbar badge and a localized action title until local consent is enabled.
+- Ignore popup window creation events; ZeuTab continues to manage normal windows only.
+- Add regression tests for Chrome 115 and current stable Chrome, including native New Tab overrides and consent revocation.
+
+No new permissions or runtime dependencies.
+
 ## 1.2.2 · 2026-12-23
 
 - Respect newer tab selections when retrying a rejected activation; revalidate the retry target without adding reads to the initial focus path.
