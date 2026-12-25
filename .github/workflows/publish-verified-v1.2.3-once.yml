@@ -1,0 +1,73 @@
+name: Publish verified ZeuTab 1.2.3 once
+on:
+  push:
+    branches:
+      - work/publish-verified-v1.2.3-20261225
+permissions:
+  actions: read
+  contents: write
+concurrency:
+  group: zeutab-publish-v1.2.3
+  cancel-in-progress: false
+jobs:
+  publish:
+    if: github.repository == 'ZeuLeg/ZeuTab' && github.ref == 'refs/heads/work/publish-verified-v1.2.3-20261225'
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - name: Publish only the independently verified candidate package
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ZeuLeg/ZeuTab
+        shell: bash
+        run: |
+          set -euo pipefail
+          src=e1986f6c832ae73c1be659a14e6a0529b17f22c1
+          run=51796247938
+          expected=cd62907f5da92841b064d1ec6ddf505c74106879d0b49751fdab81f6aaa78a0b
+          test "$(gh api repos/ZeuLeg/ZeuTab/actions/runs/$run --jq .head_sha)" = "$src"
+          test "$(gh api repos/ZeuLeg/ZeuTab/actions/runs/$run --jq .conclusion)" = success
+          test "$(gh api repos/ZeuLeg/ZeuTab/pulls/32 --jq .merged)" = true
+          test "$(gh api repos/ZeuLeg/ZeuTab/pulls/32 --jq .head.sha)" = "$src"
+          test "$(gh api repos/ZeuLeg/ZeuTab/commits/main --jq .commit.tree.sha)" = "a8f1f2e440dedb4324aeec34367197becec0f8b4"
+          if gh release view v1.2.3 >/dev/null 2>&1; then
+            echo "Release already exists; refusing to overwrite." >&2
+            exit 1
+          fi
+          if gh api repos/ZeuLeg/ZeuTab/git/ref/tags/v1.2.3 >/dev/null 2>&1; then
+            test "$(gh api repos/ZeuLeg/ZeuTab/git/ref/tags/v1.2.3 --jq .object.sha)" = "$src"
+          fi
+          gh run download "$run" --name zeutab-store-package --dir .
+          printf '%s  zeutab.zip\n' "$expected" > SHA256SUMS
+          sha256sum -c SHA256SUMS
+          test "$(unzip -p zeutab.zip manifest.json | jq -r .version)" = 1.2.3
+          cat > release-notes.md <<'RELEASE_NOTES'
+          # ZeuTab 1.2.3
+          
+          [Chrome Web Store](https://chromewebstore.google.com/detail/zeutab/ledajppmmfoidadoeiemakaahiecabdc) · [Türkçe](https://zeutab.zeuleg.dev/tr/) · [Feedback](https://github.com/ZeuLeg/ZeuTab/issues)
+          
+          - Prevent repeated automated New Tab creation when another extension redirects the new tabs ZeuTab opens. After three consecutive attempts in a window, automated creation stops; redirected content is preserved. The protection survives service-worker restarts and ZeuTab's verified duplicate cleanup.
+          - Show an OFF badge and localized toolbar title until the user enables local consent.
+          - Limit window-created events to normal Chrome windows.
+          
+          No additional permissions, runtime dependencies, analytics, or remote code. Chrome 115 and newer remain supported.
+          
+          ## Verified build
+          
+          - Exact source: [e1986f6](https://github.com/ZeuLeg/ZeuTab/tree/e1986f6c832ae73c1be659a14e6a0529b17f22c1); review [#31](https://github.com/ZeuLeg/ZeuTab/pull/31), release PR [#32](https://github.com/ZeuLeg/ZeuTab/pull/32).
+          - [CI 51796247938](https://github.com/ZeuLeg/ZeuTab/actions/runs/51796247938) passed: 305 unit tests, Chrome 159 and Chrome 115 real-browser checks, lint, typecheck and package qualification. Both browsers verified the three-creation cap and no pre-consent redirects. Chrome 115 skips the unavailable Split View API test.
+          - The attached unsigned `zeutab.zip` matches the independently rebuilt package byte for byte. SHA-256: `cd62907f5da92841b064d1ec6ddf505c74106879d0b49751fdab81f6aaa78a0b`.
+          
+          The Chrome Web Store version may lag while Google's review is pending.
+          
+          ## Türkçe
+          
+          - Başka bir eklentinin Yeni Sekme'leri yönlendirmesi durumunda en fazla üç otomatik denemeden sonra durulur. Yönlendirilmiş sekmeler korunur.
+          - Kullanıcı onayı verilene kadar simgede OFF rozeti ve yerelleştirilmiş başlık gösterilir.
+          - Yalnızca normal Chrome pencereleri yönetilir.
+          
+          Yeni izin ya da çalışma zamanı bağımlılığı yoktur; Chrome 115 ve güncel Chrome üzerinde doğrulandı.
+          RELEASE_NOTES
+          gh release create v1.2.3 zeutab.zip SHA256SUMS --target "$src" --title "ZeuTab 1.2.3" --notes-file release-notes.md --latest
+          test "$(gh api repos/ZeuLeg/ZeuTab/git/ref/tags/v1.2.3 --jq .object.sha)" = "$src"
+          gh release view v1.2.3 --json url,tagName,isDraft,assets
