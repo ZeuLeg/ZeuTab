@@ -1,0 +1,70 @@
+name: Publish verified ZeuTab 1.2.2 once
+on:
+  push:
+    branches:
+      - work/publish-verified-v1.2.2-20261225
+permissions:
+  actions: read
+  contents: write
+concurrency:
+  group: zeutab-publish-v1.2.2
+  cancel-in-progress: false
+jobs:
+  publish:
+    if: github.repository == 'ZeuLeg/ZeuTab' && github.ref == 'refs/heads/work/publish-verified-v1.2.2-20261225'
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - name: Publish only the independently verified store package
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ZeuLeg/ZeuTab
+        shell: bash
+        run: |
+          set -euo pipefail
+          src=ba1cac486ec30583753feeb6a8cd8aa0144ead4d
+          run=51404069472
+          expected=ec03100b5367362967fe7000283967abd3b3c93e87500c662e666d8bf565bba3
+          test "$(gh api repos/ZeuLeg/ZeuTab/actions/runs/$run --jq .head_sha)" = "$src"
+          test "$(gh api repos/ZeuLeg/ZeuTab/actions/runs/$run --jq .conclusion)" = success
+          if gh release view v1.2.2 >/dev/null 2>&1; then
+            echo "Release already exists; refusing to overwrite." >&2
+            exit 1
+          fi
+          if gh api repos/ZeuLeg/ZeuTab/git/ref/tags/v1.2.2 >/dev/null 2>&1; then
+            test "$(gh api repos/ZeuLeg/ZeuTab/git/ref/tags/v1.2.2 --jq .object.sha)" = "$src"
+          fi
+          gh run download "$run" --name zeutab-store-package --dir .
+          printf '%s  zeutab.zip\n' "$expected" > SHA256SUMS
+          sha256sum -c SHA256SUMS
+          test "$(unzip -p zeutab.zip manifest.json | jq -r .version)" = 1.2.2
+          cat > release-notes.md <<'RELEASE_NOTES'
+          # ZeuTab 1.2.2
+          
+          [Install from the Chrome Web Store](https://chromewebstore.google.com/detail/zeutab/ledajppmmfoidadoeiemakaahiecabdc) · [Türkçe](https://zeutab.zeuleg.dev/tr/) · [Feedback](https://github.com/ZeuLeg/ZeuTab/issues)
+          
+          ZeuTab keeps Chrome's own New Tab ready at the right edge. Version 1.2.2 improves focus recovery and makes the local consent settings clearer.
+          
+          - Preserve newer tab selections if a focus change must be retried.
+          - Recover more reliably during browser startup, temporary Chrome conflicts and incomplete window discovery.
+          - Avoid unnecessary duplicate New Tab creation when a suitable tab appears during a drag.
+          - Improve English and Turkish consent explanations, privacy links, loading and error states, and accessibility.
+          - Keep non-normal windows out of the tab-management workflow.
+          
+          No new permissions or runtime dependencies. ZeuTab runs locally, requires explicit consent and targets Chrome 115 and newer. Existing protections for pinned, grouped, Split View and potentially history-bearing tabs remain.
+          
+          ## Verify the build
+          
+          - Exact source: [ba1cac4](https://github.com/ZeuLeg/ZeuTab/tree/ba1cac486ec30583753feeb6a8cd8aa0144ead4d) ([PR #30](https://github.com/ZeuLeg/ZeuTab/pull/30))
+          - Tested CI run: [51404069472](https://github.com/ZeuLeg/ZeuTab/actions/runs/51404069472), Chrome 115 and stable.
+          - Unsigned package: `zeutab.zip`, SHA-256 `ec03100b5367362967fe7000283967abd3b3c93e87500c662e666d8bf565bba3`.
+          
+          On 2026-12-25, rebuilding from this source with Node.js 24.24.0 and npm 11.21.3 reproduced the CI ZIP byte for byte. The store download matched all 22 non-manifest files and the normalized manifest (excluding Google's update URL); Chrome verification metadata was not compared. This comparison does not authenticate the CRX signature or audit the code. See the [store verification instructions](https://github.com/ZeuLeg/ZeuTab/blob/ed74dff627627f969e1756447c62b13e88655c33/docs/verify-store.md).
+          
+          ## Türkçe
+          
+          1.2.2 sürümü odağın daha güvenli biçimde geri yüklenmesini, tarayıcı açılışında ve sekme sürüklerken daha güvenilir çalışmayı ve onay ekranındaki Türkçe/İngilizce açıklamaları iyileştirir. Yeni izin veya çalışma zamanı bağımlılığı eklenmedi. ZeuTab cihazınızda çalışır ve sekmeleri yönetmeye yalnızca açık onayınızdan sonra başlar.
+          RELEASE_NOTES
+          gh release create v1.2.2 zeutab.zip SHA256SUMS --target "$src" --title "ZeuTab 1.2.2" --notes-file release-notes.md --latest
+          test "$(gh api repos/ZeuLeg/ZeuTab/git/ref/tags/v1.2.2 --jq .object.sha)" = "$src"
+          gh release view v1.2.2 --json url,tagName,isDraft,assets
