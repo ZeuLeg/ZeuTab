@@ -60,39 +60,52 @@ test("a Chrome newtab override is bounded without closing existing content", asy
     additionalExtensionPaths: [path.join(here, "fixtures/override-newtab")],
     profilePrefix: "zeutab-override-e2e-",
   });
-  const evaluate = (body) => browser.evaluateWorker(`(async () => { ${body} })()`);
   try {
-    await waitFor(() => evaluate('return chrome.action.getBadgeText({}).then(text => text === "OFF");'),
-      "Fresh install was not inactive");
-    const settingsUrl = await waitFor(
-      () => browser.evaluateWorker('typeof chrome !== "undefined" && chrome.runtime?.id ? chrome.runtime.getURL("ui/consent.html") : false'),
-      "No ZeuTab consent settings URL"
-    );
-    await waitFor(async () => (await getTargets(browser.port)).some(t =>
-      t.type === "page" && t.url === settingsUrl), "Fresh consent page did not open");
-    const baseline = await evaluate('return (await chrome.tabs.query({})).map(t => t.id);');
-    await evaluate('await chrome.storage.local.set({ consentVersion: 1 }); return true;');
-    // Chrome may expose the native alias or the overriding extension URL.
-    // Guard the test itself with a hard tab-count assertion on every sample.
-    let observedOverride = false;
-    let lastSize = baseline.length;
-    let stableSince = Date.now();
-    const deadline = Date.now() + 6000;
-    do {
-      const ids = await evaluate('return (await chrome.tabs.query({})).map(t => t.id);');
-      assert.ok(ids.length <= baseline.length + 3, "Override triggered more than three automatic creations");
-      assert.ok(baseline.every(id => ids.includes(id)), "Existing content was unexpectedly closed");
-      if (lastSize !== ids.length) {
-        lastSize = ids.length;
-        stableSince = Date.now();
-      }
-      observedOverride ||= (await getTargets(browser.port)).some(target =>
-        target.type === "page" && (target.url.endsWith("/override.html") ||
-          target.title === "ZeuTab synthetic native override"));
-      if (observedOverride && Date.now() - stableSince >= 600) break;
-      await sleep(40);
-    } while (Date.now() < deadline);
-    assert.ok(observedOverride, "Chrome did not load the synthetic override");
-    assert.ok(Date.now() - stableSince >= 600, "Tab count did not settle");
+    // A static NTP override can alter Chrome's startup timing. The service
+    // worker target is ephemeral, so inspect status and grant consent through
+    // the actual extension settings page, not a forced DevTools worker wake.
+    const settings = await waitFor(async () =>
+      (await getTargets(browser.port)).find(target =>
+        target.type === "page" && target.url.startsWith("chrome-extension://") &&
+        target.url.endsWith("/ui/consent.html")), "Fresh consent page did not open");
+    const page = await CdpConnection.connect(settings.webSocketDebuggerUrl);
+    const evaluate = (body) => page.evaluate(`(async () => { ${body} })()`);
+    try {
+      await waitFor(() => page.evaluate('document.querySelector("#enable")?.disabled === false'),
+        "Consent page not ready");
+      assert.equal(await evaluate('return (await chrome.storage.local.get("consentVersion")).consentVersion === undefined;'), true);
+      await waitFor(() => evaluate('return (await chrome.action.getBadgeText({})) === "OFF" && (await chrome.action.getTitle({})) === chrome.i18n.getMessage("actionDisabled");'),
+        "Fresh install was not inactive");
+      const baseline = await evaluate('return (await chrome.tabs.query({})).map(t => t.id);');
+      const targetIdsBeforeConsent = new Set((await getTargets(browser.port)).map(target => target.id));
+      await page.evaluate('document.querySelector("#enable").click()');
+      await waitFor(() => page.evaluate('document.querySelector("#disable")?.disabled === false'), "Consent not enabled");
+      assert.equal(await evaluate('return (await chrome.storage.local.get("consentVersion")).consentVersion;'), 1);
+      await waitFor(() => evaluate('return (await chrome.action.getBadgeText({})) === "" && (await chrome.action.getTitle({})) === chrome.i18n.getMessage("actionEnabled");'),
+        "Active extension did not clear OFF");
+      // Chrome may expose the native alias or the overriding extension URL.
+      // Guard the test itself with a hard tab-count assertion on every sample.
+      let observedOverride = false;
+      let lastSize = baseline.length;
+      let stableSince = Date.now();
+      const deadline = Date.now() + 6000;
+      do {
+        const ids = await evaluate('return (await chrome.tabs.query({})).map(t => t.id);');
+        assert.ok(ids.length <= baseline.length + 3, "Override triggered more than three automatic creations");
+        assert.ok(baseline.every(id => ids.includes(id)), "Existing content was unexpectedly closed");
+        if (lastSize !== ids.length) {
+          lastSize = ids.length;
+          stableSince = Date.now();
+        }
+        observedOverride ||= (await getTargets(browser.port)).some(target =>
+          target.type === "page" && !targetIdsBeforeConsent.has(target.id) &&
+          (target.url.endsWith("/override.html") ||
+            target.title === "ZeuTab synthetic native override"));
+        if (observedOverride && Date.now() - stableSince >= 600) break;
+        await sleep(40);
+      } while (Date.now() < deadline);
+      assert.ok(observedOverride, "Chrome did not load a new synthetic override after consent");
+      assert.ok(Date.now() - stableSince >= 600, "Tab count did not settle");
+    } finally { page.close(); }
   } finally { await browser.close(); }
 });
