@@ -496,7 +496,7 @@ export function createWindowControllerRuntime({
       if (disposed || records.get(tab.windowId) !== record || !record.verified) return;
       return sessionStore.noteAnchorInteraction(tab.windowId, tabId, true, async () => {
         // A delayed event that used to show a native NTP must not release
-        // a latched window. Recheck the live committed foreground page.
+        // an existing creation streak. Recheck the live committed foreground page.
         const current = await adapter.readTabAnchorStatus(tabId, { committedOnly: true });
         return !disposed && records.get(tab.windowId) === record &&
           current.kind === MutationOutcomeKind.SUCCESS &&

@@ -321,19 +321,21 @@ export function createChromeAdapter(options: AdapterOptions = {}) {
   }
 
   function readWindowSnapshot(windowId: number, options: { includeCommitEvidence: true }): Promise<AdapterResult<{ snapshot: ReconcileWindowSnapshot; committedAnchorIds: Set<number> }>>;
-  function readWindowSnapshot(windowId: number, options?: { includeCommitEvidence?: boolean; includeCreationEvidence?: boolean }): Promise<AdapterResult<{ snapshot: ReconcileWindowSnapshot; committedAnchorIds?: Set<number>; suspectTabIds?: number[] }>>;
+  function readWindowSnapshot(windowId: number, options?: { includeCommitEvidence?: boolean; includeCreationEvidence?: boolean }): Promise<AdapterResult<{ snapshot: ReconcileWindowSnapshot; committedAnchorIds?: Set<number>; backgroundCandidateIds?: number[] }>>;
   async function readWindowSnapshot(
     windowId: number,
     { includeCommitEvidence = false, includeCreationEvidence = false } = {}
-  ): Promise<AdapterResult<{ snapshot: ReconcileWindowSnapshot; committedAnchorIds?: Set<number>; suspectTabIds?: number[] }>> {
+  ): Promise<AdapterResult<{ snapshot: ReconcileWindowSnapshot; committedAnchorIds?: Set<number>; backgroundCandidateIds?: number[] }>> {
     try {
       const liveWindow = await withConsent(() => chromeApi.windows.get(windowId, { populate: true }));
       const snapshot = normalizeWindowSnapshot(liveWindow, windowId, provenance?.classify);
       return outcome(MutationOutcomeKind.SUCCESS, {
         snapshot,
         ...(includeCreationEvidence ? {
-          suspectTabIds: (liveWindow.tabs ?? [])
-            .filter(tab => !tab.active && !isUserOrganizedTab(tab) && !isAnchorTab(tab))
+          backgroundCandidateIds: (liveWindow.tabs ?? [])
+            // URL snapshots can briefly alternate between native and redirected.
+            // Never refill the budget solely on a background tab's URL.
+            .filter(tab => !tab.active && !isUserOrganizedTab(tab))
             .map(tab => tab.id).filter(isInteger),
         } : {}),
         ...(includeCommitEvidence
@@ -465,7 +467,7 @@ export function createChromeAdapter(options: AdapterOptions = {}) {
           throw new SemanticMutationError(MutationOutcomeKind.TAB_GONE);
         }
         if (sessionStore && !reserved) {
-          reserved = await sessionStore.reserveAnchorCreation(windowId, snapshotResult.suspectTabIds ?? []);
+          reserved = await sessionStore.reserveAnchorCreation(windowId, snapshotResult.backgroundCandidateIds ?? []);
           if (!reserved) throw new SemanticMutationError(MutationOutcomeKind.FATAL);
         }
         attemptedCreation = true;

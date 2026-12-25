@@ -83,18 +83,19 @@ export function createWindowControllerSessionStore({
     );
   }
 
-  // Count only consecutive owned creations whose previous candidate remains
-  // in the window without a native NTP address or evidence of user interaction.
+  // Count consecutive owned creations whose previous candidate remains an
+  // unorganized background tab without foreground interaction. A temporary
+  // native-looking URL during an in-progress redirect must not refill the budget.
   // Reserve before the Chrome mutation so suspension cannot reset the budget.
   // Persist IDs and counts only, never tab URLs or destructive freshness.
-  function reserveAnchorCreation(windowId: number, suspectTabIds: readonly number[]) {
+  function reserveAnchorCreation(windowId: number, backgroundCandidateIds: readonly number[]) {
     return enqueue(windowId, async () => {
       if (closedWindows.has(windowId)) return false;
       const key = creationKey(windowId);
       const stored = await withConsent(() => storage.get(key));
       const previous = creationState(stored[key]);
       if (previous?.blocked) return false;
-      const count = previous && (previous.tabId === null || suspectTabIds.includes(previous.tabId))
+      const count = previous && (previous.tabId === null || backgroundCandidateIds.includes(previous.tabId))
         ? previous.count : 0;
       if (count >= MAX_CONSECUTIVE_CREATIONS) {
         await withConsent(() => storage.set({ [key]: { ...previous, count, blocked: true } }));
@@ -145,13 +146,16 @@ export function createWindowControllerSessionStore({
       const key = creationKey(windowId);
       const stored = await withConsent(() => storage.get(key));
       const state = creationState(stored[key]);
+      // A delayed native-looking event may be stale even before the latch
+      // is set. Require a current committed foreground NTP before clearing
+      // any existing creation streak or attributing interaction to it.
+      if (nativeRecovery && state && !await withConsent(validateNative)) return;
       // The Chrome creation callback can arrive after onActivated. Preserve
       // only a small transient set while the create result's ID is unknown.
       const pending = pendingActivations.get(windowId);
       if (pending && pending.size < 16) pending.add(tabId);
       // Once blocked, unrelated activations or redirect events must not retry.
       // A foreground, committed native NTP is meaningful recovery evidence.
-      if (nativeRecovery && state?.blocked && !await withConsent(validateNative)) return;
       if (state && (nativeRecovery || (!state.blocked && state.tabId === tabId))) {
         pendingActivations.delete(windowId);
         await withConsent(() => storage.remove(key));

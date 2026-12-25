@@ -16,9 +16,10 @@ async function settle() {
   for (let i = 0; i < 1000; i++) await Promise.resolve();
 }
 
-function createFixture() {
+function createFixture({ laggingCreationSnapshot = false } = {}) {
   let runtime;
   let nextId = 100;
+  let populatedReadsAfterRedirect = 0;
   const wins = [window(10), window(20)];
   const state = {};
   const storageSession = {
@@ -30,7 +31,22 @@ function createFixture() {
   const counts = new Map();
   const chromeApi = {
     windows: {
-      get: async id => wins.find(w => w.id === id),
+      get: async (id, options) => {
+        const w = wins.find(w => w.id === id);
+        // Chromium can expose overlapping committed and pending URL states.
+        // Let planning observe the redirect, then briefly expose the old NTP
+        // on the adapter's next populated read without any user interaction.
+        if (laggingCreationSnapshot && id === 10 && options?.populate &&
+            counts.get(id) > 0 && ++populatedReadsAfterRedirect === 2) {
+          const candidate = w.tabs.at(-1);
+          return {
+            ...w,
+            tabs: w.tabs.map(t => t.id === candidate.id ?
+              { ...t, url: "", pendingUrl: native } : { ...t }),
+          };
+        }
+        return w;
+      },
       getAll: async () => wins,
     },
     tabs: {
@@ -39,6 +55,7 @@ function createFixture() {
         const w = wins.find(w => w.id === windowId);
         const n = (counts.get(windowId) ?? 0) + 1;
         counts.set(windowId, n);
+        if (windowId === 10) populatedReadsAfterRedirect = 0;
         // Test safety fence: without the fix stop the runtime after 6 creations.
         const created = tab(++nextId, w.tabs.length, windowId, url, active);
         w.tabs.push(created);
@@ -135,6 +152,48 @@ describe("anchor creation circuit breaker", () => {
       // A stale formerly native URL event is not current recovery evidence.
       const actual = f.wins[0].tabs.at(-1);
       f.runtime.handleUpdated(actual.id, { url: native }, { ...actual, url: native });
+      await settle();
+      await f.store.drain();
+      expect(f.counts.get(10)).toBe(3);
+      expect(f.state["anchorCreation:10"].blocked).toBe(true);
+    } finally { await f.stop(); }
+  });
+
+  test("a temporarily native-looking background snapshot must not replenish the owned-creation budget", async () => {
+    const f = createFixture({ laggingCreationSnapshot: true });
+    await f.start();
+    try {
+      expect(f.counts.get(10)).toBe(3);
+      expect(f.state["anchorCreation:10"].blocked).toBe(true);
+      expect(f.wins[0].tabs.map(t => t.url)).toEqual([ordinary, redirected, redirected, redirected]);
+      expect(f.chromeApi.tabs.remove).not.toHaveBeenCalled();
+    } finally { await f.stop(); }
+  });
+
+  test("a stale foreground native event cannot reset a partially consumed creation budget", async () => {
+    const f = createFixture();
+    f.conflict.clear();
+    await f.start();
+    try {
+      const first = f.wins[0].tabs.at(-1);
+      f.updated(10, first.id, redirected);
+      await settle();
+      await f.store.drain();
+      expect(f.counts.get(10)).toBe(2);
+      expect(f.state["anchorCreation:10"].count).toBe(2);
+      // The original foreground content tab never became a native NTP.
+      // Simulate Chrome delivering a formerly-native snapshot late.
+      const foreground = f.wins[0].tabs[0];
+      f.runtime.handleUpdated(foreground.id, { url: native }, { ...foreground, url: native });
+      await settle();
+      await f.store.drain();
+      expect(f.state["anchorCreation:10"]?.count).toBe(2);
+      const second = f.wins[0].tabs.at(-1);
+      f.updated(10, second.id, redirected);
+      await settle();
+      await f.store.drain();
+      const third = f.wins[0].tabs.at(-1);
+      f.updated(10, third.id, redirected);
       await settle();
       await f.store.drain();
       expect(f.counts.get(10)).toBe(3);

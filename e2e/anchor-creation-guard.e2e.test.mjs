@@ -30,18 +30,107 @@ test("a redirecting extension cannot trigger unlimited ZeuTab creation and the c
     await waitFor(async () => (await getTargets(browser.port)).some(t =>
       t.type === "service_worker" && t.url.endsWith("/redirect.js")), "Redirect fixture did not register");
     const page = await CdpConnection.connect(target.webSocketDebuggerUrl);
+    const evaluatePage = (body) => page.evaluate(`(async () => { ${body} })()`);
+    const samples = [];
+    let baseline;
+    let testWindowId;
+    const snapshot = () => evaluatePage('return globalThis.__zeutabGuardProbe.snapshot();');
     try {
       await waitFor(() => page.evaluate('document.querySelector("#enable")?.disabled === false'), "Consent page not ready");
+      // Observe synthetic tabs without intercepting production Chrome calls.
+      // Capture only numeric IDs, URL classes and this test's guard state.
+      await page.evaluate(`(() => {
+        const events = [];
+        const started = performance.now();
+        const kind = url => !url ? "empty" :
+          ["chrome://newtab/", "chrome://new-tab-page/"].includes(url) ? "native" :
+          url.endsWith("/redirected.html") ? "redirect" :
+          url.endsWith("/ui/consent.html") ? "consent" : "other";
+        const tabEvidence = t => ({
+          id: t.id, windowId: t.windowId, active: t.active, pinned: t.pinned,
+          groupId: t.groupId, kind: kind(t.url), pendingKind: kind(t.pendingUrl),
+        });
+        const record = event => {
+          if (events.length < 250) events.push({ ms: Math.round(performance.now() - started), ...event });
+        };
+        const guardEvidence = value => value ? {
+          count: value.count, tabId: value.tabId, blocked: value.blocked,
+        } : null;
+        chrome.tabs.onCreated.addListener(t => record({ event: "created", ...tabEvidence(t) }));
+        chrome.tabs.onUpdated.addListener((_id, change, t) =>
+          record({ event: "updated", keys: Object.keys(change), ...tabEvidence(t) }));
+        chrome.tabs.onActivated.addListener(info => record({ event: "activated", ...info }));
+        chrome.tabs.onRemoved.addListener((id, info) => record({ event: "removed", id, ...info }));
+        chrome.storage.onChanged.addListener((changes, area) => {
+          if (area !== "session") return;
+          for (const [key, change] of Object.entries(changes)) {
+            if (key.startsWith("anchorCreation:")) record({
+              event: "guard", windowId: Number(key.slice("anchorCreation:".length)),
+              old: guardEvidence(change.oldValue), value: guardEvidence(change.newValue),
+            });
+          }
+        });
+        globalThis.__zeutabGuardProbe = {
+          events,
+          async snapshot() {
+            const state = await chrome.storage.session.get(null);
+            return {
+              tabs: (await chrome.tabs.query({})).map(tabEvidence),
+              guards: Object.fromEntries(Object.entries(state).filter(([key]) =>
+                key.startsWith("anchorCreation:")).map(([key, value]) => [key, guardEvidence(value)])),
+            };
+          },
+        };
+      })()`);
+      testWindowId = await evaluatePage('return (await chrome.tabs.getCurrent()).windowId;');
+      // Old Chrome may create startup tabs before consent. Record their
+      // identities before enabling, rather than mistaking them for owned
+      // automatic creations. No guard may exist before explicit consent.
+      await sleep(250);
+      baseline = await snapshot();
+      assert.deepEqual(baseline.guards, {}, "Creation guard appeared before consent");
+      assert.equal(await evaluatePage('return (await chrome.storage.local.get("consentVersion")).consentVersion === undefined;'), true);
+      const baselineIds = new Set(baseline.tabs.map(t => t.id));
+      const newRedirectsInWindow = (sample, windowId) => sample.tabs.filter(t =>
+        !baselineIds.has(t.id) && t.windowId === windowId && t.kind === "redirect");
+      const sampleNow = async () => {
+        const sample = await snapshot();
+        if (samples.length < 30) samples.push(sample);
+        return sample;
+      };
       await page.evaluate('document.querySelector("#enable").click()');
       await waitFor(() => evaluate('return (await chrome.action.getBadgeText({})) === "" && (await chrome.action.getTitle({})) === chrome.i18n.getMessage("actionEnabled");'),
         "Active extension did not clear OFF");
       assert.equal(await evaluate('return (await chrome.action.getTitle({})) === chrome.i18n.getMessage("actionEnabled");'), true);
-      const readRedirects = () => evaluate('return (await chrome.tabs.query({})).filter(t => t.url?.endsWith("/redirected.html")).length;');
-      await waitFor(async () => await readRedirects() >= 3, "Three redirected tabs were not observed");
+      await waitFor(async () => newRedirectsInWindow(await sampleNow(), testWindowId).length >= 3,
+        "Three new redirected tabs were not observed in the consent window");
       await sleep(600);
-      assert.equal(await readRedirects(), 3);
-      assert.equal(await evaluate(`const state = await chrome.storage.session.get(null);
-        return Object.entries(state).some(([key, value]) => key.startsWith("anchorCreation:") && value.count === 3 && value.blocked === true);`), true);
+      const after = await sampleNow();
+      // The contract is a cap per window, not a cap on other windows or
+      // pre-consent startup tabs. The actual conflict window must reach 3
+      // owned redirects and latch. Every newly redirected tab remains open.
+      const newRedirects = after.tabs.filter(t => !baselineIds.has(t.id) && t.kind === "redirect");
+      const testedRedirects = newRedirectsInWindow(after, testWindowId);
+      assert.equal(testedRedirects.length, 3);
+      for (const windowId of new Set(newRedirects.map(t => t.windowId))) {
+        assert.ok(newRedirectsInWindow(after, windowId).length <= 3,
+          `Window ${windowId} exceeded its three-new-tab limit`);
+      }
+      const guard = after.guards[`anchorCreation:${testWindowId}`];
+      assert.equal(guard?.count, 3);
+      assert.equal(guard?.blocked, true);
+      const timeline = await page.evaluate("globalThis.__zeutabGuardProbe.events");
+      const ownedTabIds = new Set(timeline.filter(event => event.event === "guard" &&
+        event.windowId === testWindowId && Number.isInteger(event.value?.tabId))
+        .map(event => event.value.tabId));
+      assert.ok(testedRedirects.every(tab => ownedTabIds.has(tab.id)),
+        "Redirected tabs could not be traced to owned creation reservations");
+      assert.ok(baseline.tabs.every(tab => after.tabs.some(t => t.id === tab.id)),
+        "Existing content was unexpectedly closed");
+      console.log("ZEUTAB_REDIRECT_GUARD", JSON.stringify({
+        testWindowId, preConsentRedirects: baseline.tabs.filter(t => t.kind === "redirect"),
+        ownedRedirects: testedRedirects.map(t => t.id), guards: after.guards,
+      }));
       // None of those pages is removed when consent is revoked.
       await waitFor(() => page.evaluate('document.querySelector("#disable")?.disabled === false'), "Disable action not ready");
       await page.evaluate('document.querySelector("#disable").click()');
@@ -49,7 +138,14 @@ test("a redirecting extension cannot trigger unlimited ZeuTab creation and the c
         "Revocation did not restore OFF");
       await waitFor(() => evaluate('return Object.keys(await chrome.storage.session.get(null)).length === 0;'),
         "Revocation did not clear the creation budget");
-      assert.equal(await readRedirects(), 3);
+      const revoked = await snapshot();
+      const baselineAndRedirected = [...baseline.tabs, ...newRedirects];
+      assert.ok(baselineAndRedirected.every(tab => revoked.tabs.some(t => t.id === tab.id)),
+        "Existing or redirected content was removed on consent revocation");
+    } catch (error) {
+      const events = await page.evaluate("globalThis.__zeutabGuardProbe?.events ?? []").catch(() => []);
+      console.log("ZEUTAB_REDIRECT_GUARD_FAILURE", JSON.stringify({ testWindowId, baseline, samples, events }));
+      throw error;
     } finally { page.close(); }
   } finally { await browser.close(); }
 });
