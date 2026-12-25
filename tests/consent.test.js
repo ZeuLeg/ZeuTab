@@ -116,6 +116,18 @@ describe("consent boundary at browser API", () => {
     expect(chromeApi.windows.get).toHaveBeenCalledTimes(calls);
   });
 
+  test("an unreadable creation budget fails closed without creating a tab", async () => {
+    const chromeApi = {
+      windows: { get: vi.fn(async () => ({ id: 5, type: "normal", tabs: [] })) },
+      tabs: { create: vi.fn(), get: vi.fn(), remove: vi.fn(), update: vi.fn(), move: vi.fn() },
+    };
+    const storageSession = { get: vi.fn(async () => { throw Error("unreadable"); }), set: vi.fn(), remove: vi.fn() };
+    const sessionStore = createWindowControllerSessionStore({ storageSession });
+    const adapter = createChromeAdapter({ chromeApi, sessionStore });
+    expect((await adapter.createRightmostAnchor(5)).kind).not.toBe("success");
+    expect(chromeApi.tabs.create).not.toHaveBeenCalled();
+  });
+
   test("invalidation during session seeding prevents a later write", async () => {
     let active = true;
     const read = createDeferred();

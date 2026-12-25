@@ -16,13 +16,14 @@ interface ConsentOptions<R> {
   start(isActive: () => boolean): Activation<R>;
   clearSession(): Promise<void>;
   onError(): void;
+  onState?(active: boolean): void;
 }
 
 /**
  * Fail closed on missing/invalid consent or storage failure. The generation
  * invalidates stale asynchronous work before any later activation can start.
  */
-export function createConsentGate<R>({ load, start, clearSession, onError }: ConsentOptions<R>) {
+export function createConsentGate<R>({ load, start, clearSession, onError, onState }: ConsentOptions<R>) {
   let revision = 0;
   let enabled: boolean | undefined;
   let active: Activation<R> | undefined;
@@ -37,6 +38,7 @@ export function createConsentGate<R>({ load, start, clearSession, onError }: Con
     if (!requested) {
       const retired = active;
       active = undefined;
+      onState?.(false);
       // Invalidate immediately, then drain outstanding session writes before
       // clearing hints. A subsequent activation waits for this cleanup.
       const stopped = retired?.stop() ?? Promise.resolve();
@@ -46,7 +48,11 @@ export function createConsentGate<R>({ load, start, clearSession, onError }: Con
     return cleanup.then(() => {
       if (generation !== revision || enabled !== true) return;
       active = start(() => generation === revision && enabled === true);
-    }).catch(onError);
+      onState?.(true);
+    }).catch(() => {
+      if (generation === revision) onState?.(false);
+      onError();
+    });
   }
 
   function initialize() {

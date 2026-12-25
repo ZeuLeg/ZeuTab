@@ -61,5 +61,11 @@
   },
   "consentError": {
     "message": "Tercihiniz okunamadı veya güncellenemedi. Güncel onay durumunu görmek için tekrar deneyin."
+  },
+  "actionEnabled": {
+    "message": "ZeuTab etkin. Onay tercihinizi yönetmek için tıklayın."
+  },
+  "actionDisabled": {
+    "message": "ZeuTab kapalı. Sekme yönetimini açmak için tıklayın."
   }
 }

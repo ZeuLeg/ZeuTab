@@ -1,0 +1,7 @@
+{
+  "manifest_version": 3,
+  "name": "ZeuTab redirect test fixture",
+  "version": "1.0.0",
+  "permissions": ["tabs", "storage"],
+  "background": { "service_worker": "redirect.js" }
+}

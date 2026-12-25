@@ -61,5 +61,11 @@
   },
   "consentError": {
     "message": "Could not read or update your choice. Try again to check the current consent status."
+  },
+  "actionEnabled": {
+    "message": "ZeuTab is active. Click to manage consent."
+  },
+  "actionDisabled": {
+    "message": "ZeuTab is off. Click to enable tab management."
   }
 }

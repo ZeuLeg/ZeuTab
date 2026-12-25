@@ -72,3 +72,49 @@ describe("WindowController storage.session recovery hints", () => {
     expect(storage.state["windowState:10"]).toBeUndefined();
   });
 });
+
+describe("anchor creation reservations", () => {
+  test("activation delivered before the create callback resets the owned-tab streak", async () => {
+    const storage = createStorage();
+    const store = createWindowControllerSessionStore({ storageSession: storage });
+    for (let i = 0; i < 5; i++) {
+      const id = i + 20;
+      expect(await store.reserveAnchorCreation(10, [id - 1])).toBe(true);
+      await store.noteAnchorInteraction(10, id);
+      await store.finishAnchorCreation(10, id);
+      expect(storage.state["anchorCreation:10"]).toBeUndefined();
+    }
+  });
+
+  test("documented unsuccessful drag-lock reservations do not exhaust the budget", async () => {
+    const storage = createStorage();
+    const store = createWindowControllerSessionStore({ storageSession: storage });
+    for (let i = 0; i < 5; i++) {
+      expect(await store.reserveAnchorCreation(10, [])).toBe(true);
+      await store.cancelAnchorCreation(10);
+    }
+    expect(storage.state["anchorCreation:10"]).toBeUndefined();
+  });
+
+  test("cancelling a failed duplicate removal preserves normal subsequent user closure", async () => {
+    const storage = createStorage();
+    const store = createWindowControllerSessionStore({ storageSession: storage });
+    expect(await store.reserveAnchorCreation(10, [])).toBe(true);
+    await store.finishAnchorCreation(10, 20);
+    expect(await store.markAnchorDuplicateRemoval(10, [21])).toBeNull();
+    expect(await store.markAnchorDuplicateRemoval(10, [20])).toBe(20);
+    await store.cancelAnchorDuplicateRemoval(10, 20);
+    expect(await store.reserveAnchorCreation(10, [])).toBe(true);
+    expect(storage.state["anchorCreation:10"].count).toBe(1);
+  });
+
+  test("a closed window clears creation state and cannot acquire a late reservation", async () => {
+    const storage = createStorage();
+    const store = createWindowControllerSessionStore({ storageSession: storage });
+    expect(await store.reserveAnchorCreation(10, [])).toBe(true);
+    await store.clearWindow(10);
+    await store.finishAnchorCreation(10, 11);
+    expect(storage.state["anchorCreation:10"]).toBeUndefined();
+    expect(await store.reserveAnchorCreation(10, [])).toBe(false);
+  });
+});

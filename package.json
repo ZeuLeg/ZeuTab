@@ -1,12 +1,12 @@
 {
   "name": "zeutab",
-  "version": "1.2.2",
+  "version": "1.2.3",
   "private": true,
   "description": "Keeps a native New Tab ready at the far right of regular Chrome windows.",
   "scripts": {
     "test": "vitest run",
     "test:e2e": "node --test --test-reporter=spec --test-force-exit e2e/*.test.mjs",
-    "test:product-e2e": "node --test --test-reporter=spec --test-force-exit e2e/zeutab.e2e.test.mjs",
+    "test:product-e2e": "node --test --test-reporter=spec --test-force-exit e2e/zeutab.e2e.test.mjs e2e/anchor-creation-guard.e2e.test.mjs",
     "test:event-model": "node --test --test-reporter=spec --test-force-exit e2e/chrome-worker-harness-characterization.e2e.test.mjs e2e/chrome-event-characterization.e2e.test.mjs e2e/chrome-cold-wake-characterization.e2e.test.mjs",
     "test:release-artifact": "npm run package && node scripts/qualify-release-artifact.mjs",
     "check:icons": "node scripts/check-icons.mjs",
