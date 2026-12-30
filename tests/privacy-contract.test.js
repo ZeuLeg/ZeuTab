@@ -104,8 +104,10 @@ describe("privacy, manifest, locale, and disclosure invariants", () => {
     expect(storeDoc).toContain("anchorCreation:");
     expect(storeDoc).toContain("consentVersion");
     expect(storeDoc).toContain("onboardingShown");
+    expect(storeDoc).toContain("three consecutive automated creation attempts");
+    expect(storeDoc).toContain("üç ardışık otomatik Yeni Sekme oluşturma girişiminden");
     expect(behaviorDoc).toContain("three consecutive attempts");
-    expect(readmeEn).toMatch(/redirect/iu);
-    expect(readmeTr).toMatch(/yönlendirme/iu);
+    expect(readmeEn).toMatch(/consecutive automated creation attempts/iu);
+    expect(readmeTr).toMatch(/ardışık otomatik Yeni Sekme oluşturma girişimlerini/iu);
   });
 });

@@ -298,7 +298,17 @@ try {
   const storeDoc = await readFile(path.join(repoRoot, "STORE.md"), "utf8");
   const behaviorDoc = await readFile(path.join(repoRoot, "docs/behavior-contract.md"), "utf8");
   assert.match(storeDoc, /anchorCreation:/u, "STORE.md must document anchorCreation session storage");
-  assert.match(behaviorDoc, /three consecutive attempts/u, "behavior-contract.md must document redirect safety limit");
+  assert.match(
+    storeDoc,
+    /three consecutive automated creation attempts/u,
+    "STORE.md EN draft must describe consecutive automated creation attempts"
+  );
+  assert.match(
+    storeDoc,
+    /üç ardışık otomatik Yeni Sekme oluşturma girişiminden/u,
+    "STORE.md TR table must describe consecutive automated creation attempts"
+  );
+  assert.match(behaviorDoc, /three consecutive attempts/u, "behavior-contract.md must document creation safety limit");
 
   console.log(
     `Validated ${archiveFiles.length} packaged files, ${locales.length} locales (${locales.join(", ")}), ${reachableRuntimeFiles.size} reachable runtime modules, and privacy invariants.`

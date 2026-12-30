@@ -286,7 +286,7 @@ For Chrome's transient drag conflict, anchor moves allow 21 attempts per round (
 `chrome.storage.session` in-memory per-window store holding two temporary numeric records (never URLs, page content, or browsing history):
 
 - `windowState:<windowId>`: last known active tab ID recovery hint across MV3 service-worker suspension.
-- `anchorCreation:<windowId>`: redirect safety-limit state (`count`, owned `tabId`, `blocked`, optional `duplicateRemoval`) that stops automated background New Tab creation in that window after three consecutive redirects by competing New Tab extensions.
+- `anchorCreation:<windowId>`: safety-limit state (`count`, owned `tabId`, `blocked`, optional `duplicateRemoval`) that stops automated background New Tab creation in that window after three consecutive automated creation attempts without foreground interaction (for example, when competing extensions redirect or override background New Tabs).
 
 Records are cleared on window close, consent withdrawal, extension disable/reload/update, or browser restart.
 
