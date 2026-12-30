@@ -1,5 +1,6 @@
 import assert from "node:assert/strict";
 import { spawn } from "node:child_process";
+import { existsSync } from "node:fs";
 import { mkdir, mkdtemp, readFile, readdir, rm, stat, writeFile } from "node:fs/promises";
 import os from "node:os";
 import path from "node:path";
@@ -52,22 +53,51 @@ async function collectRuntimeImports(root, entry) {
 }
 
 async function runProductE2E(extensionPath) {
+  const resolved = path.resolve(extensionPath);
+  const distPath = path.resolve(repoRoot, "dist");
+  const tempRoot = path.resolve(os.tmpdir());
+  assert.notEqual(resolved, distPath, "Packaged-artifact E2E must not load repository dist/");
+  assert.ok(resolved.startsWith(tempRoot + path.sep), "Packaged-artifact E2E must load from an isolated temp directory");
+  const requiredMarkers = [
+    `[product-e2e] extensionPath=${resolved}`,
+    `[anchor-creation-guard] extensionPath=${resolved}`,
+    `[session-restore-guard] extensionPath=${resolved}`,
+  ];
+  let stdout = "";
   await new Promise((resolve, reject) => {
     const child = spawn(
       process.execPath,
-      ["--test", "--test-reporter=spec", "--test-force-exit", "e2e/zeutab.e2e.test.mjs"],
+      [
+        "--test",
+        "--test-reporter=spec",
+        "--test-force-exit",
+        "e2e/zeutab.e2e.test.mjs",
+        "e2e/anchor-creation-guard.e2e.test.mjs",
+        "e2e/session-restore-guard.e2e.test.mjs",
+      ],
       {
         cwd: repoRoot,
-        env: { ...process.env, ZEUTAB_EXTENSION_PATH: extensionPath },
-        stdio: "inherit",
+        env: { ...process.env, ZEUTAB_EXTENSION_PATH: resolved },
+        stdio: ["ignore", "pipe", "inherit"],
       }
     );
+    child.stdout.setEncoding("utf8");
+    child.stdout.on("data", (chunk) => {
+      stdout += chunk;
+      process.stdout.write(chunk);
+    });
     child.once("error", reject);
     child.once("exit", (code, signal) => {
       if (code === 0) resolve();
       else reject(new Error(`Packaged-artifact product E2E failed (${signal ?? code})`));
     });
   });
+  for (const marker of requiredMarkers) {
+    assert.ok(
+      stdout.includes(marker),
+      `Packaged-artifact E2E output did not confirm extracted archive path: ${marker}`
+    );
+  }
 }
 
 async function listFiles(root, relative) {
@@ -144,34 +174,145 @@ try {
   assert.equal(manifest.background?.type, "module");
   assert.equal(typeof manifest.background?.service_worker, "string");
   assert.deepEqual(new Set(manifest.permissions ?? []), new Set(["tabs", "storage"]));
+  for (const forbiddenKey of [
+    "host_permissions",
+    "optional_permissions",
+    "optional_host_permissions",
+    "content_scripts",
+    "externally_connectable",
+    "web_accessible_resources",
+  ]) {
+    assert.equal(Object.hasOwn(manifest, forbiddenKey), false, `forbidden manifest key: ${forbiddenKey}`);
+  }
   assert.equal(typeof manifest.default_locale, "string");
 
   await assertFile(extractRoot, manifest.background.service_worker);
   assert.equal(manifest.options_ui?.page, "ui/consent.html");
   await assertFile(extractRoot, manifest.options_ui.page);
-  await assertFile(extractRoot, "ui/consent.css");
-  await collectRuntimeImports(extractRoot, "src/consent-page.js");
-  for (const iconPath of Object.values(manifest.icons ?? {})) await assertFile(extractRoot, iconPath);
-  await assertFile(extractRoot, `_locales/${manifest.default_locale}/messages.json`);
 
-  const defaultMessages = JSON.parse(
-    await readFile(path.join(extractRoot, `_locales/${manifest.default_locale}/messages.json`), "utf8")
+  const consentHtml = await readFile(path.join(extractRoot, manifest.options_ui.page), "utf8");
+  for (const assetRef of [
+    ...consentHtml.matchAll(/(?:href|src)="([^"]+)"/gu),
+  ].map((match) => match[1])) {
+    if (/^https?:\/\//u.test(assetRef)) continue;
+    const resolvedAsset = path.posix.normalize(
+      path.posix.join(path.posix.dirname(manifest.options_ui.page), assetRef)
+    );
+    await assertFile(extractRoot, resolvedAsset);
+  }
+  const consentMessageKeys = [...consentHtml.matchAll(/data-message="([^"]+)"/gu)].map((match) => match[1]);
+  assert.ok(consentMessageKeys.length > 0, "consent page must declare localized message keys");
+
+  const workerRuntimeFiles = await collectRuntimeImports(extractRoot, manifest.background.service_worker);
+  assert.ok(workerRuntimeFiles.has("src/background.js"), "runtime import closure must start at src/background.js");
+  const consentRuntimeFiles = await collectRuntimeImports(extractRoot, "src/consent-page.js");
+  const reachableRuntimeFiles = new Set([...workerRuntimeFiles, ...consentRuntimeFiles]);
+  const packagedRuntimeFiles = archiveFiles.filter((file) => file.startsWith("src/") && file.endsWith(".js"));
+  assert.deepEqual(
+    [...reachableRuntimeFiles].sort(),
+    [...packagedRuntimeFiles].sort(),
+    "every packaged src/*.js module must be reachable from background.js or consent-page.js"
   );
-  for (const field of ["name", "description"]) {
-    const value = manifest[field];
-    const match = /^__MSG_(.+)__$/u.exec(value ?? "");
-    assert.ok(match, `manifest ${field} must use a locale message reference`);
-    assert.ok(defaultMessages[match[1]]?.message, `missing default-locale message: ${match[1]}`);
+
+  for (const iconPath of Object.values(manifest.icons ?? {})) await assertFile(extractRoot, iconPath);
+
+  const localeEntries = await readdir(path.join(extractRoot, "_locales"), { withFileTypes: true });
+  const locales = localeEntries.filter((entry) => entry.isDirectory()).map((entry) => entry.name).sort();
+  assert.ok(locales.includes("en") && locales.includes("tr"), "packaged locales must include en and tr");
+  assert.ok(locales.includes(manifest.default_locale), "packaged locales must include default_locale");
+
+  const localeMessages = new Map();
+  for (const locale of locales) {
+    const localePath = `_locales/${locale}/messages.json`;
+    await assertFile(extractRoot, localePath);
+    const parsed = JSON.parse(await readFile(path.join(extractRoot, localePath), "utf8"));
+    assert.ok(parsed && typeof parsed === "object" && !Array.isArray(parsed), `${localePath} must be an object`);
+    for (const [key, entry] of Object.entries(parsed)) {
+      assert.equal(typeof entry?.message, "string", `${localePath} key ${key} must have a string message`);
+      assert.ok(entry.message.trim().length > 0, `${localePath} key ${key} message must be non-empty`);
+    }
+    localeMessages.set(locale, parsed);
   }
 
-  const runtimeFiles = await collectRuntimeImports(extractRoot, manifest.background.service_worker);
-  assert.ok(runtimeFiles.has("src/background.js"), "runtime import closure must start at src/background.js");
+  const defaultMessages = localeMessages.get(manifest.default_locale);
+  const defaultKeys = Object.keys(defaultMessages).sort();
+  const expectedPrivacyUrls = {
+    en: "https://zeutab.zeuleg.dev/privacy/",
+    tr: "https://zeutab.zeuleg.dev/tr/privacy/",
+  };
+  for (const locale of locales) {
+    const parsed = localeMessages.get(locale);
+    assert.deepEqual(
+      Object.keys(parsed).sort(),
+      defaultKeys,
+      `locale ${locale} message keys must match ${manifest.default_locale}`
+    );
+    for (const [field, maxLength] of [["name", 75], ["description", 132]]) {
+      const value = manifest[field];
+      const match = /^__MSG_(.+)__$/u.exec(value ?? "");
+      assert.ok(match, `manifest ${field} must use a locale message reference`);
+      const localized = parsed[match[1]]?.message;
+      assert.ok(localized, `missing ${locale} message: ${match[1]}`);
+      assert.ok(
+        localized.length <= maxLength,
+        `${locale} manifest ${field} exceeds ${maxLength} chars (${localized.length})`
+      );
+    }
+    for (const key of consentMessageKeys) {
+      assert.ok(parsed[key]?.message?.trim(), `missing ${locale} consent DOM message: ${key}`);
+    }
+    assert.equal(parsed.consentLanguage?.message, locale, `${locale} consentLanguage must match locale`);
+    if (Object.hasOwn(expectedPrivacyUrls, locale)) {
+      assert.equal(
+        parsed.consentPrivacyUrl?.message,
+        expectedPrivacyUrls[locale],
+        `${locale} consentPrivacyUrl must match the localized privacy page`
+      );
+    }
+  }
+
+  const forbiddenCodePatterns = [
+    ["fetch()", /\bfetch\s*\(/u],
+    ["XMLHttpRequest", /\bXMLHttpRequest\b/u],
+    ["WebSocket", /\bWebSocket\b/u],
+    ["sendBeacon", /\bsendBeacon\b/u],
+    ["eval()", /\beval\s*\(/u],
+    ["new Function", /\bnew\s+Function\b/u],
+    ["importScripts", /\bimportScripts\b/u],
+    ["chrome.storage.sync", /chrome\.storage\.sync\b/u],
+  ];
+  for (const runtimeFile of packagedRuntimeFiles) {
+    const code = await readFile(path.join(extractRoot, runtimeFile), "utf8");
+    for (const [label, pattern] of forbiddenCodePatterns) {
+      assert.equal(pattern.test(code), false, `forbidden privacy/security primitive (${label}) in ${runtimeFile}`);
+    }
+  }
+
+  const consentCode = await readFile(path.join(extractRoot, "src/consent.js"), "utf8");
+  assert.match(consentCode, /CONSENT_KEY\s*=\s*"consentVersion"/u);
+  assert.match(consentCode, /ONBOARDING_KEY\s*=\s*"onboardingShown"/u);
+  const sessionCode = await readFile(path.join(extractRoot, "src/window-controller-session.js"), "utf8");
+  assert.match(sessionCode, /windowState:\$\{windowId\}/u);
+  assert.match(sessionCode, /anchorCreation:\$\{windowId\}/u);
+
+  const storeDoc = await readFile(path.join(repoRoot, "STORE.md"), "utf8");
+  const behaviorDoc = await readFile(path.join(repoRoot, "docs/behavior-contract.md"), "utf8");
+  assert.match(storeDoc, /anchorCreation:/u, "STORE.md must document anchorCreation session storage");
+  assert.match(behaviorDoc, /three consecutive attempts/u, "behavior-contract.md must document redirect safety limit");
 
   console.log(
-    `Validated ${archiveFiles.length} packaged files against the build and source assets and ${runtimeFiles.size} runtime modules.`
+    `Validated ${archiveFiles.length} packaged files, ${locales.length} locales (${locales.join(", ")}), ${reachableRuntimeFiles.size} reachable runtime modules, and privacy invariants.`
   );
   console.log(`Packaged extension root: ${extractRoot}`);
-  if (!process.argv.includes("--static-only")) await runProductE2E(extractRoot);
+  if (!process.argv.includes("--static-only")) {
+    if (process.argv.includes("--verify-without-dist")) {
+      const distPath = path.resolve(repoRoot, "dist");
+      await rm(distPath, { recursive: true, force: true });
+      assert.equal(existsSync(distPath), false, "dist/ must be absent before archive-only E2E verification");
+      console.log("Removed dist/ before packaged E2E to prove archive-only execution.");
+    }
+    await runProductE2E(extractRoot);
+  }
 } finally {
   await rm(extractRoot, { recursive: true, force: true });
 }

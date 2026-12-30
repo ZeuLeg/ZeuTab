@@ -1,0 +1,10 @@
+{
+  "manifest_version": 3,
+  "name": "ZeuTab Session Restore Observer",
+  "version": "0.0.1",
+  "permissions": ["tabs", "storage", "sessions"],
+  "background": {
+    "service_worker": "session-restore-observer.js",
+    "type": "module"
+  }
+}

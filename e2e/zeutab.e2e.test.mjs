@@ -19,6 +19,7 @@ const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const EXTENSION_PATH = process.env.ZEUTAB_EXTENSION_PATH
   ? path.resolve(process.env.ZEUTAB_EXTENSION_PATH)
   : path.resolve(__dirname, "../dist");
+console.log(`[product-e2e] extensionPath=${EXTENSION_PATH}`);
 const NEW_TAB_URL = "chrome://newtab/";
 const NEW_TAB_INTERNAL_URL = "chrome://new-tab-page/";
 const NEW_TAB_URLS = new Set([NEW_TAB_URL, NEW_TAB_INTERNAL_URL]);
