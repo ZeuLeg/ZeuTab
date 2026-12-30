@@ -5,8 +5,11 @@ import { fileURLToPath } from "node:url";
 import { CdpConnection, getTargets, launchChromeWithExtension, sleep, waitFor } from "./support/chrome-event-harness.mjs";
 
 const here = path.dirname(fileURLToPath(import.meta.url));
-const extensionPath = path.resolve(here, "../dist");
+const extensionPath = process.env.ZEUTAB_EXTENSION_PATH
+  ? path.resolve(process.env.ZEUTAB_EXTENSION_PATH)
+  : path.resolve(here, "../dist");
 const fixturePath = path.join(here, "fixtures/redirect-newtab");
+console.log(`[anchor-creation-guard] extensionPath=${extensionPath}`);
 
 test("a redirecting extension cannot trigger unlimited ZeuTab creation and the consent badge is accurate", async () => {
   const browser = await launchChromeWithExtension({

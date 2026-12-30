@@ -2,9 +2,9 @@
 
 ## Unreleased
 
-## 1.2.3 (release candidate)
+## 1.2.3 · 2026-12-25
 
-- Stop repeated automated New Tab creation after three consecutive redirects by competing New Tab extensions, retaining the per-window limit across service-worker restarts and extension-owned native duplicate cleanup.
+- Stop repeated automated New Tab creation after three consecutive automated creation attempts without foreground interaction (for example, when competing extensions redirect or override background New Tabs), retaining the per-window limit across service-worker restarts and extension-owned native duplicate cleanup.
 - Show an OFF toolbar badge and a localized action title until local consent is enabled.
 - Ignore popup window creation events; ZeuTab continues to manage normal windows only.
 - Add regression tests for Chrome 115 and current stable Chrome, including native New Tab overrides and consent revocation.

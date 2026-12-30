@@ -305,7 +305,7 @@ async function waitForProcessExit(chrome, timeoutMs) {
   ]);
 }
 
-async function removeProfileDir(profileDir) {
+export async function removeProfileDir(profileDir) {
   let lastError;
   for (let attempt = 0; attempt < 5; attempt += 1) {
     try {
@@ -320,7 +320,15 @@ async function removeProfileDir(profileDir) {
   throw lastError;
 }
 
-async function cleanUpChrome(chrome, profileDir) {
+async function cleanUpChrome(chrome, profileDir, { removeProfile = true, port = null, graceful = false } = {}) {
+  if (graceful && port !== null && chrome?.exitCode === null) {
+    try {
+      await browserCommand(port, "Browser.close");
+    } catch {
+      // Chrome closes the browser CDP socket as it exits.
+    }
+    await waitForProcessExit(chrome, 5000);
+  }
   if (chrome?.exitCode === null) {
     chrome.kill("SIGTERM");
     await waitForProcessExit(chrome, 1000);
@@ -329,7 +337,7 @@ async function cleanUpChrome(chrome, profileDir) {
     chrome.kill("SIGKILL");
     await waitForProcessExit(chrome, 1000);
   }
-  await removeProfileDir(profileDir);
+  if (removeProfile) await removeProfileDir(profileDir);
 }
 
 export async function launchChromeWithExtension({
@@ -337,14 +345,21 @@ export async function launchChromeWithExtension({
   workerSuffix,
   additionalExtensionPaths = [],
   profilePrefix = "zeutab-event-lab-",
+  profileDir: providedProfileDir,
+  keepProfileOnClose = false,
+  initialUrls = ["about:blank"],
 }) {
   const chromePath = process.env.CHROME_PATH || "google-chrome";
   const extensionPaths = [extensionPath, ...additionalExtensionPaths].join(",");
-  const profileDir = await mkdtemp(path.join(os.tmpdir(), profilePrefix));
+  const profileDir = providedProfileDir ?? await mkdtemp(path.join(os.tmpdir(), profilePrefix));
+  const removeOnError = !providedProfileDir && !keepProfileOnClose;
   const stderr = [];
   let chrome;
 
   try {
+    if (providedProfileDir) {
+      await rm(path.join(profileDir, "DevToolsActivePort"), { force: true });
+    }
     chrome = spawn(
       chromePath,
       [
@@ -358,12 +373,12 @@ export async function launchChromeWithExtension({
         `--load-extension=${extensionPaths}`,
         `--user-data-dir=${profileDir}`,
         "--remote-debugging-port=0",
-        "about:blank",
+        ...initialUrls,
       ],
       { stdio: ["ignore", "ignore", "pipe"] }
     );
   } catch (error) {
-    await removeProfileDir(profileDir);
+    if (removeOnError) await removeProfileDir(profileDir);
     throw error;
   }
 
@@ -506,13 +521,20 @@ export async function launchChromeWithExtension({
 
     return {
       port,
+      profileDir,
       findWorker,
       ensureWorkerExecutionContext,
       evaluateWorker,
-      close: () => cleanUpChrome(chrome, profileDir),
+      close: () => cleanUpChrome(chrome, profileDir, { removeProfile: !keepProfileOnClose }),
+      closeGracefully: () =>
+        cleanUpChrome(chrome, profileDir, {
+          removeProfile: !keepProfileOnClose,
+          port,
+          graceful: true,
+        }),
     };
   } catch (error) {
-    await cleanUpChrome(chrome, profileDir);
+    await cleanUpChrome(chrome, profileDir, { removeProfile: removeOnError });
     throw error;
   }
 }

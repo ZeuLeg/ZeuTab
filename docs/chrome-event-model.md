@@ -194,6 +194,19 @@ Do not assume:
 - API-driven tab movement reproduces every timing property of a human tab-strip drag;
 - one window-focus order applies on all OS/window managers.
 
+## Browser restart, session restore, and tab reopen characterization
+
+Observed on Google Chrome for Testing `159.0.8154.6` on 2026-12-30 (headless-new, isolated profile, `e2e/chrome-session-restore-characterization.e2e.test.mjs`):
+
+| Scenario | Observed `tabs.onCreated` payload | `wouldMatchFreshRule` (`url === "" && isNewTabUrl(pendingUrl)`) | Navigation history retained |
+| --- | --- | --- | --- |
+| Fresh New Tab positive control (`chrome.tabs.create`) | `url: ""`, `pendingUrl: "chrome://newtab/"`, `status: "loading"` | `true` | N/A (fresh birth) |
+| Browser restart with `session.restore_on_startup: 1` | no `tabs.onCreated` captured by observer (`startupEventCount: 0`, `createdTabs: []`); restored tabs observed via `chrome.tabs.query({})` | `false` (none matched) | Yes (`seed -> chrome://new-tab-page/ -> page-b`, index `1` of `3`) |
+| `Ctrl+Shift+T` (`Input.dispatchKeyEvent`, `modifiers: 10`) | `url: "chrome://newtab/"`, `pendingUrl: "chrome://newtab/"`, `status: "loading"` | `false` | Yes (`seed -> chrome://new-tab-page/ -> page-b`, index `1` of `3`) |
+| `chrome.sessions.restore()` | `url: "chrome://newtab/"`, `pendingUrl: "chrome://newtab/"`, `status: "loading"` | `false` | Yes (`seed -> chrome://new-tab-page/ -> page-b`, index `1` of `3`) |
+
+All three non-fresh paths (`restore_on_startup: 1`, `Ctrl+Shift+T`, and `chrome.sessions.restore()`) remained protected by `src/anchor-provenance.ts` because Chrome did not present them as empty-`url` uncommitted New Tab births. These observations are empirical evidence for the tested Chrome version and headless-new environment, not a cross-version Chrome platform guarantee. Note that `e2e/session-restore-guard.e2e.test.mjs` separately verifies real ZeuTab behavior across restart and `chrome.sessions.restore()`.
+
 ## Reproduction
 
 Run the focused real-Chrome characterization:
@@ -202,10 +215,12 @@ Run the focused real-Chrome characterization:
 CHROME_PATH=/path/to/chrome npm run test:event-model
 ```
 
-This runs both:
+This runs all four characterization suites:
 
+- `e2e/chrome-worker-harness-characterization.e2e.test.mjs`
 - `e2e/chrome-event-characterization.e2e.test.mjs`
 - `e2e/chrome-cold-wake-characterization.e2e.test.mjs`
+- `e2e/chrome-session-restore-characterization.e2e.test.mjs`
 
 The full real-Chrome suite is:
 
@@ -213,7 +228,7 @@ The full real-Chrome suite is:
 CHROME_PATH=/path/to/chrome npm run test:e2e
 ```
 
-The product E2E suite separately exercises the actual compiled production `dist/src/background.js`, including browser-level close behavior and a naturally-idled cold-wake active close.
+The product E2E suite separately exercises the actual compiled production `dist/src/background.js` (or `ZEUTAB_EXTENSION_PATH`), including browser-level close behavior, a naturally-idled cold-wake active close, redirect/override creation guards (`e2e/anchor-creation-guard.e2e.test.mjs`), and browser restart / `chrome.sessions.restore()` preservation (`e2e/session-restore-guard.e2e.test.mjs`).
 
 ## Remaining platform uncertainty
 
