@@ -47,7 +47,7 @@ ZeuTab runs locally and has no runtime npm dependencies, analytics, remote code,
 | Permission | Why it is needed |
 | --- | --- |
 | `tabs` | Inspect current tab URLs and pending URLs locally to identify native New Tabs; manage anchor position and focus across normal windows. Chrome may display a broad browsing-history permission warning. |
-| `storage` | Keep the local consent version and onboarding flag in `storage.local`, and temporary numeric tab/window recovery hints in `storage.session` across service-worker restarts. |
+| `storage` | Keep the local consent version and onboarding flag in `storage.local`, and temporary numeric tab/window recovery hints plus per-window redirect safety-limit counts/flags in `storage.session` across service-worker restarts. |
 
 Before consent, ZeuTab does not inspect tab event payloads or query/mutate tabs. Withdrawing consent stops new operations once the worker observes the change, discards controllers, and requests deletion of session hints. Operations already dispatched to Chrome may complete. The required Chrome permission itself remains granted while the extension is installed and enabled. ZeuTab runs only in regular, non-incognito windows. Chrome's manifest explicitly prevents enabling it in Incognito mode. ZeuTab does not persist browsing history or transmit tab data. Read the [privacy policy](https://zeutab.zeuleg.dev/privacy/) for details.
 

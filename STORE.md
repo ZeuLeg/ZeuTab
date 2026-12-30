@@ -2,7 +2,7 @@
 
 [ZeuTab’ı Chrome Web Mağazası’nda aç](https://chromewebstore.google.com/detail/zeutab/ledajppmmfoidadoeiemakaahiecabdc) · [Web sitesi](https://zeutab.zeuleg.dev/tr/) · [Gizlilik politikası](https://zeutab.zeuleg.dev/tr/privacy/)
 
-**22 Aralık 2026** tarihinde 1.2.0 sürümü ZeuLeg adıyla oturum açmadan görüntülenebiliyordu. Güncel sürüm için mağaza kaydını kontrol edin. Aşağıdaki metinler ve kontrol listesi sonraki güncellemeler içindir.
+**25 Aralık 2026** tarihinde **1.2.3** sürümü ZeuLeg adıyla yayımlanmıştır. Güncel sürüm ve görünürlük için canlı mağaza kaydını kontrol edin. Aşağıdaki metinler ve kontrol listesi sonraki güncellemeler içindir.
 
 ## Tek amaç ve izinler
 
@@ -11,15 +11,15 @@ ZeuTab, normal ve gizli olmayan Chrome pencerelerinde en sağda bir sabitlenmemi
 | İzin | Gerekçe |
 | --- | --- |
 | `tabs` | Var olan sekmelerde `url` ve `pendingUrl` alanlarından Chrome'un gerçek Yeni Sekme sayfasını belirlemek; sekme/pencere kimliği, konum, aktiflik, pin, grup ve Bölünmüş Görünüm durumuyla güvenli biçimde yönetmek. |
-| `storage` | `chrome.storage.local`: onay sürümü ve başlangıç ekranının gösterilme durumu. `chrome.storage.session`: pencere başına son bilinen aktif sekmenin sayısal kimliğini, MV3 service worker yeniden başladığında kurtarma ipucu olarak tutmak. Kullanılmamış Yeni Sekme kanıtları yalnızca çalışan worker belleğinde tutulur; depolamadan geri yüklenmez. |
+| `storage` | `chrome.storage.local`: `consentVersion` (onay sürümü) ve `onboardingShown` (başlangıç ekranının gösterilme durumu). `chrome.storage.session`: pencere başına `windowState:<windowId>` (son bilinen aktif sekmenin sayısal kurtarma ipucu) ve `anchorCreation:<windowId>` (rakip Yeni Sekme eklentilerinin üç ardışık yönlendirmesinden sonra otomatik Yeni Sekme oluşturmayı durduran geçici sayısal sayaç, ilgili sekme kimliği ve durum bayrakları). Kullanılmamış Yeni Sekme kanıtları yalnızca çalışan worker belleğinde tutulur; depolamadan geri yüklenmez. |
 
 `tabs` izni daha geniş tab metadata erişimi sağlar, fakat ZeuTab başlık ve favicon URL'si değerlerini işlevi için kullanmaz; yalnızca ilgili güncelleme türü anahtarlarına bakarak gereksiz yapısal sorguları atlayabilir. Tek bir geçici aktif sekmeye izin veren `activeTab`, otomatik çok pencereli çalışma için yeterli değildir. Host permissions, `history`, `cookies`, `scripting`, `tabGroups` ve içerik betikleri yoktur. Eklenti gizli modda etkinleştirilemez.
 
 ## Gizlilik ve veri işleme
 
 - Gizlilik politikası için [İngilizce](https://zeutab.zeuleg.dev/privacy/) ve [Türkçe](https://zeutab.zeuleg.dev/tr/privacy/) sayfaları [ZeuLeg/zeutab-site](https://github.com/ZeuLeg/zeutab-site) deposunda birlikte güncelleyin.
-- Açık sekme URL'leri yalnızca cihaz üzerinde New Tab tespiti için geçici olarak incelenir. Ziyaret geçmişi, sayfa içeriği ve kişisel iletişimler toplanmaz veya saklanmaz. Sayısal oturum ipuçları Chrome belleğindedir; uzantı kapatıldığında, yeniden yüklendiğinde, güncellendiğinde veya Chrome yeniden başlatıldığında temizlenir.
-- Harici sunucuya veri aktarımı, analytics, reklam, hesap, uzak kod veya runtime npm dependency yoktur. Yerel hata tanılaması için sabit işlem mesajları ve sınırlı sayısal kimlik bilgileri bulunabilir; hata nesnelerinin ham içeriği loglanmaz (bu değişiklik sonraki sürümle gelir).
+- Açık sekme URL'leri yalnızca cihaz üzerinde New Tab tespiti için geçici olarak incelenir. Ziyaret geçmişi, sayfa içeriği ve kişisel iletişimler toplanmaz veya saklanmaz. Sayısal oturum ipuçları ve yönlendirme güvenlik sınırı sayaçları Chrome belleğindedir; pencere kapandığında, onay geri çekildiğinde, uzantı kapatıldığında, yeniden yüklendiğinde, güncellendiğinde veya Chrome yeniden başlatıldığında temizlenir.
+- Harici sunucuya veri aktarımı, analytics, reklam, hesap, uzak kod veya runtime npm dependency yoktur. Yerel hata tanılaması için sabit işlem mesajları ve sınırlı sayısal kimlik bilgileri bulunabilir; hata nesnelerinin ham içeriği loglanmaz (1.2.0 ve sonrası).
 - Web sitesinin barındırma günlükleri ve kullanıcının kendi isteğiyle gönderdiği destek e-postası, eklentinin veri işleme davranışından ayrıdır.
 - Güncel Chrome [Disclosure Requirements](https://developer.chrome.com/docs/webstore/program-policies/disclosure-requirements) ve [User Data FAQ, soru 10](https://developer.chrome.com/docs/webstore/program-policies/user-data-faq) veriyi işleyen ürünlere yönelik açık bilgilendirme ve kullanıcı onayı şartlarını açıklıyor. ZeuTab 1.2.0, kurulum veya önceki sürümden geçişte kullanıcıya cihaz üzerindeki işlemleri açıklar ve onay verilene kadar sekme yönetimini başlatmaz. Ayarlardan onay geri çekilebilir; worker değişikliği alınca yeni işlemler engellenir ve oturum ipuçlarının silinmesi istenir. Chrome’a önceden gönderilmiş işlemler tamamlanabilir. Temel işlev için gerekli `tabs` izni zorunlu kalır. Her güncellemeden önce gerçek ürün akışını Chrome 115 ve güncel Chrome’da doğrula; gerekirse gizlilik politikasını güncelle. Google’ın mağaza incelemesinin sonucunu garanti kabul etme.
 - Veri toplama kutucuklarını canlı Dashboard'daki tanım ve gerçek veri akışıyla karşılaştır. Eklentinin cihaz dışına kullanıcı verisi göndermediği doğru; bunun yerel URL işlemesinin beyan edilmemesi anlamına geldiğini varsayma. Google'ın [16 Aralık 2026 duyurusu](https://developer.chrome.com/blog/cws-updates-dec-2026) Ocak 2027'de açık "veri toplamıyorum" seçeneği, diğer veri kategorisi ve geçerli politika URL'si zorunluluğu öngörüyor. Geçiş tarihlerini Dashboard'da kontrol et.
@@ -30,7 +30,7 @@ ZeuTab, normal ve gizli olmayan Chrome pencerelerinde en sağda bir sabitlenmemi
 
 **tabs:** Required to inspect tab URLs and pending URLs locally to identify native New Tabs, distinguish user-organized tabs, and keep the anchor positioned and focused correctly across regular windows. No tab URLs or browsing activity are sent off-device or retained as browsing history.
 
-**storage:** Required for a temporary numeric window-to-active-tab recovery hint in Chrome's in-memory session storage, so the extension can recover after Manifest V3 service-worker suspension. It also stores the consent version and onboarding flag locally. It does not store visited URLs or page content.
+**storage:** Required in Chrome's in-memory session storage for two temporary per-window numeric records: a window-to-active-tab recovery hint (`windowState:<windowId>`) so the extension can recover after Manifest V3 service-worker suspension, and a redirect safety-limit counter, owned tab ID, and boolean flags (`anchorCreation:<windowId>`) used to stop repeated automated New Tab creation after three consecutive redirects by competing New Tab extensions. It also stores the consent version (`consentVersion`) and onboarding flag (`onboardingShown`) locally. It does not store visited URLs, page content, or browsing history.
 
 **Remote code:** No. All executable extension code is packaged locally.
 

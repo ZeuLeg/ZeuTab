@@ -80,9 +80,21 @@ The registry/runtime owns only lifecycle/routing facts needed to locate or valid
 
 Thin Manifest V3 entry point.
 
-It synchronously registers all production Chrome listeners during module evaluation, then forwards callback payloads to `WindowControllerRuntime`. `WindowControllerRuntime` is the only production event-routing and coordination path.
+It synchronously registers all production Chrome listeners during module evaluation (filtering `windows.onCreated` to `{ windowTypes: ["normal"] }`), then routes callback payloads through the consent gate to `WindowControllerRuntime`. `WindowControllerRuntime` is the only production event-routing and coordination path.
 
-The module also starts asynchronous bootstrap only after listener registration. Repeated startup/install/bootstrap requests are coalesced within one worker lifetime.
+It also serializes toolbar badge/title status updates (`actionUpdates`) so an older consent generation cannot leave a stale indicator, opens the consent page on `install`/unonboarded `update` or toolbar click, and starts asynchronous bootstrap only after listener registration. Repeated startup/install/bootstrap requests are coalesced within one worker lifetime.
+
+### `consent.js` and `consent-page.js`
+
+`consent.js` manages explicit local consent (`CONSENT_KEY = "consentVersion"`, `CONSENT_VERSION = 1`, `ONBOARDING_KEY = "onboardingShown"`) and wraps the runtime in `createConsentGate()`. Until consent matches `CONSENT_VERSION`, event payloads are not inspected or forwarded and `chrome.storage.session` is cleared. Withdrawing consent invalidates the active generation, drains pending session writes, and clears `storage.session`.
+
+`consent-page.js` drives `ui/consent.html` (the extension options UI) with localized `_locales/*/messages.json` strings and local enable/disable controls.
+
+### `anchor.js` and `anchor-provenance.js`
+
+`anchor.js` defines anchor eligibility: unpinned, ungrouped, outside Split View (`splitViewId` when exposed on Chrome 140+), and pointing at a native Chrome New Tab URL without pending non-NTP navigation.
+
+`anchor-provenance.js` tracks worker-local, non-persisted numeric tab IDs for affirmative freshness (`removable`) and active-returning preference (`preferred`). Only newly observed uncommitted NTP births or adapter-created anchors are eligible for destructive cleanup; any non-NTP navigation or user organization permanently disqualifies freshness for that runtime.
 
 ### `window-controller-runtime.js`
 
@@ -94,8 +106,9 @@ Responsibilities:
 - allow an unseeded provisional controller to record events while window type is unknown,
 - prevent provisional controllers from mutating Chrome before live `normal` verification,
 - route normalized tab/window events,
+- skip populated window reads for isolated metadata-only updates (`NON_STRUCTURAL_UPDATE_KEYS`: `title`, `favIconUrl`, `audible`, `mutedInfo`, `autoDiscardable`) on known non-anchor tabs in settled windows,
 - validate new windows through the adapter,
-- seed controllers from populated live bootstrap observations,
+- seed controllers from populated live bootstrap observations (with bounded automatic discovery retries: `MAX_AUTOMATIC_BOOTSTRAP_RETRIES = 2`),
 - preserve revision-aware bootstrap when events arrive during reads,
 - destroy registry/controller ownership deterministically on window removal,
 - route detach and attach independently to source/destination controllers,
@@ -110,6 +123,7 @@ Controller-facing Chrome event families are:
 ```text
 TabActivated
 TabRemoved
+TabReplaced
 TabCreated
 TabUpdated(anchorStatus)
 TabMoved
@@ -178,6 +192,8 @@ tabs[]:
   id
   index
   isAnchor
+  removable?
+  preferred?
 ```
 
 The planner snapshot intentionally contains neither `windowId` nor active-tab identity.
@@ -192,7 +208,7 @@ MoveAnchorRight(survivorTabId)
 RemoveDuplicatesThenMove(survivorTabId, duplicateTabIds)
 ```
 
-The rightmost existing anchor survives duplicate cleanup. Non-normal windows produce no structural mutation plan.
+Survivor selection prefers `preferred` (retained active returning New Tabs), then any `retained` (`removable !== true`) anchor, using the rightmost candidate to break ties. Only duplicate anchors with `removable === true` are removed. Non-normal windows produce no structural mutation plan.
 
 ### `chrome-adapter.js`
 
@@ -202,6 +218,7 @@ Structural API:
 
 ```text
 readWindowSnapshot(windowId)
+readTabAnchorStatus(tabId)
 readNormalWindowSnapshots()
 ```
 
@@ -219,6 +236,7 @@ createRightmostAnchor(windowId, { active })
 activateTab(windowId, tabId)
 moveTabRight(windowId, tabId)
 removeTabs(windowId, tabIds)
+removeOrphanedAnchor(windowId, anchorId)
 ```
 
 #### Structural snapshot boundary
@@ -265,7 +283,12 @@ For Chrome's transient drag conflict, anchor moves allow 21 attempts per round (
 
 ### `window-controller-session.js`
 
-`chrome.storage.session` recovery-hint store.
+`chrome.storage.session` in-memory per-window store holding two temporary numeric records (never URLs, page content, or browsing history):
+
+- `windowState:<windowId>`: last known active tab ID recovery hint across MV3 service-worker suspension.
+- `anchorCreation:<windowId>`: redirect safety-limit state (`count`, owned `tabId`, `blocked`, optional `duplicateRemoval`) that stops automated background New Tab creation in that window after three consecutive redirects by competing New Tab extensions.
+
+Records are cleared on window close, consent withdrawal, extension disable/reload/update, or browser restart.
 
 Authority remains:
 

@@ -18,7 +18,7 @@ Live Chrome state
     > storage.session recovery hints
 ```
 
-ADRs 0005–0008 define the detailed ownership, effect, adversarial, cutover, and restart-recovery decisions.
+ADRs 0005–0009 define the detailed ownership, effect, adversarial, cutover, restart-recovery, and removed-window terminality decisions.
 
 ## Production boundaries
 
@@ -28,6 +28,7 @@ The Chrome adapter exposes:
 
 ```text
 readWindowSnapshot(windowId)
+readTabAnchorStatus(tabId)
 readNormalWindowSnapshots()
 readWindowBootstrap(windowId)
 readNormalWindowBootstraps()
@@ -35,13 +36,14 @@ createRightmostAnchor(windowId, { active })
 activateTab(windowId, tabId)
 moveTabRight(windowId, tabId)
 removeTabs(windowId, tabIds)
+removeOrphanedAnchor(windowId, anchorId)
 ```
 
 The pure structural reconciliation snapshot stays:
 
 ```text
 windowType
-tabs[]: { id, index, isAnchor }
+tabs[]: { id, index, isAnchor, removable?, preferred? }
 ```
 
 It does **not** gain active identity. A bootstrap observation uses one populated live Chrome window and returns a separately validated active id plus that unchanged structural snapshot. Exactly one populated tab must be active or bootstrap fails closed.
@@ -80,7 +82,8 @@ Chrome inputs:
 
 ```text
 TabActivated { tabId }
-TabRemoved { tabId, isWindowClosing }
+TabRemoved { tabId, isWindowClosing, observedBackgroundAtBootstrap? }
+TabReplaced { removedTabId, addedTabId, observedActive? }
 TabCreated
 TabMoved
 TabAttached { tabId }

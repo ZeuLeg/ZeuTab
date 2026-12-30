@@ -29,7 +29,9 @@ Cover:
 - normalized controller transitions,
 - stale operation/revision behavior,
 - close/focus ambiguity policy,
-- cold-removal recovery transitions.
+- cold-removal recovery transitions,
+- `background.js` entry-point registration, fail-closed pre-consent gating, serialized toolbar status updates, and future `CONSENT_VERSION` mismatch behavior (`tests/background.test.js`),
+- manifest, EN/TR locale, compiled runtime forbidden-primitive, and storage/doc disclosure invariants (`tests/privacy-contract.test.js`).
 
 Generated planner/controller exploration remains deterministic and replayable. `fast-check` is still deferred because the existing finite/generated state exploration provides reproducible counterexamples without adding a dependency; reassess if future asynchronous model-command coverage would materially improve diagnosis.
 
@@ -129,7 +131,12 @@ Unknown/non-normal windows must not mutate before live type verification.
 
 ### 8. Real Chrome event characterization
 
-`npm run test:event-model` runs the warm and cold-wake characterization fixtures plus the real-Chrome worker-harness lifecycle regression.
+`npm run test:event-model` runs the warm and cold-wake characterization fixtures, the real-Chrome worker-harness lifecycle regression, and the browser restart / session restore / reopen characterization:
+
+- `e2e/chrome-worker-harness-characterization.e2e.test.mjs`,
+- `e2e/chrome-event-characterization.e2e.test.mjs`,
+- `e2e/chrome-cold-wake-characterization.e2e.test.mjs`,
+- `e2e/chrome-session-restore-characterization.e2e.test.mjs` (positive fresh-birth control, `restore_on_startup: 1` restart restore, `Ctrl+Shift+T` probe, and explicit `chrome.sessions.restore()` reopen).
 
 Required evidence includes:
 
@@ -140,7 +147,8 @@ Required evidence includes:
 - repeated active closes,
 - within-window/cross-window movement,
 - natural worker idle/wake,
-- cold-wake active close with both persisted prior-active hint and post-removal live active observation.
+- cold-wake active close with both persisted prior-active hint and post-removal live active observation,
+- browser restart (`restore_on_startup: 1`) and tab reopen (`Ctrl+Shift+T` / `chrome.sessions.restore()`) `tabs.onCreated` payload shape and Back/Forward history retention.
 
 `docs/chrome-event-model.md` distinguishes official guarantees from empirical drift assertions.
 
@@ -152,22 +160,32 @@ CDP reference for the test-only control mechanism: <https://chromedevtools.githu
 
 ### 9. Product E2E against production entry point
 
-`npm run test:product-e2e` loads the real unpacked ZeuTab extension and therefore executes `src/background.js` and the production `WindowControllerRuntime` path. The command first compiles TypeScript and loads `dist/` by default.
+`npm run test:product-e2e` loads the real unpacked ZeuTab extension (`dist/` by default, or `ZEUTAB_EXTENSION_PATH`) and executes `src/background.js` across three suites:
+
+- `e2e/zeutab.e2e.test.mjs`,
+- `e2e/anchor-creation-guard.e2e.test.mjs`,
+- `e2e/session-restore-guard.e2e.test.mjs`.
 
 Scenarios include:
 
+- fresh-install consent flow, OFF toolbar badge/title before consent, consent withdrawal, and re-enablement,
 - startup convergence,
 - native title-only updates in a settled window, counting populated window reads in the production worker with a positive instrumentation control,
 - moved anchor restoration,
 - duplicate anchor cleanup,
 - anchor navigation replacement,
+- Back-to-New-Tab identity and Forward history preservation (including stale-proof cold wake),
 - synchronous registration of the native `tabs.onReplaced` listener before consent; deterministic runtime tests exercise identity replacement, stale lookup, focus/hint updates, and old-ID notification races. The production browser E2E does not manufacture a native prerender replacement event (Chrome has no public extension API to force this event), so registration and ordinary browser regressions are verified separately from replacement payload handling,
 - browser-level active non-anchor close,
 - browser-level background close,
 - browser-level switch-then-close-old,
 - natural worker idle followed by browser-level cold active close,
 - browser-level active anchor close,
-- cross-window movement and convergence,
+- cross-window movement and orphan-window cleanup convergence,
+- pinned New Tab and user tab-group preservation,
+- real Split View preservation and unsplit behavior on Chrome 155+ (explicitly skipped on Chrome `< 155` where `chrome.tabs.createSplit` is unavailable; skipped subtests are reported as skipped, never counted as PASS),
+- redirect/override safety limit after three consecutive background creations (`e2e/anchor-creation-guard.e2e.test.mjs`),
+- history-bearing New Tab preservation across browser restart (`restore_on_startup: 1`) and `chrome.sessions.restore()` (`e2e/session-restore-guard.e2e.test.mjs`),
 - manifest-enforced incognito exclusion and isolation of a synthetic private browser context.
 
 The close tests intentionally use CDP browser-target close where event ordering is part of the behavior under test.
@@ -181,12 +199,13 @@ The deterministic metadata workload uses the production runtime and Chrome adapt
 The release gate:
 
 1. creates the real `zeutab.zip` with the repository packaging command;
-2. requires the archive file set to exactly match the TypeScript-to-JavaScript module mapping and the production asset paths (`manifest.json`, `icons/`, `_locales/`);
+2. requires the archive file set to exactly match the TypeScript-to-JavaScript module mapping and the production asset paths (`manifest.json`, `icons/`, `_locales/`, `ui/`);
 3. byte-compares each packaged module with the current clean build and each packaged asset with its source file; CI builds from an exact checkout;
-4. rejects removed pre-cutover runtime modules and development-only material;
-5. validates the packaged manifest (including explicit incognito exclusion), declared assets/locales, and the static runtime import closure rooted at `src/background.js`;
-6. extracts the ZIP into a fresh isolated temporary directory; and
-7. reuses the product E2E with `ZEUTAB_EXTENSION_PATH` pointing to that extracted directory, so a release-artifact run cannot silently fall back to repository runtime files.
+4. rejects removed pre-cutover runtime modules, forbidden manifest keys, and development-only material;
+5. validates the packaged manifest (including explicit incognito exclusion and `minimum_chrome_version >= 102`), declared `ui/consent.html` assets and `data-message` keys, all packaged locales (`en` and `tr` required, exact key parity, non-empty strings, manifest length bounds, `consentLanguage`, and localized `consentPrivacyUrl`), and the full static runtime import closure rooted at `src/background.js` ∪ `src/consent-page.js`;
+6. scans packaged `src/*.js` for forbidden network/remote-code/`chrome.storage.sync` primitives and checks storage key declarations (`consentVersion`, `onboardingShown`, `windowState:`, `anchorCreation:`) against `STORE.md` and `docs/behavior-contract.md`;
+7. extracts the ZIP into a fresh isolated temporary directory (and in CI with `--verify-without-dist`, deletes `dist/` and asserts its absence before running E2E); and
+8. runs all three product E2E suites (`zeutab.e2e.test.mjs`, `anchor-creation-guard.e2e.test.mjs`, `session-restore-guard.e2e.test.mjs`) with `ZEUTAB_EXTENSION_PATH` pointing to that extracted directory, asserting that child stdout prints the exact extracted `extensionPath` marker for each suite so a release-artifact run cannot silently fall back to repository runtime files.
 
 Built-tree product E2E and packaged-artifact E2E are intentionally separate evidence layers. The former proves the checked-out production entry path; the latter additionally proves package composition, revision identity, extraction, loadability, and behavior of the artifact contents.
 
@@ -198,7 +217,7 @@ Useful larger suites include repeated active closes, rapid create/close cycles, 
 
 ## Browser compatibility gate
 
-The API floor is Chrome 102 because `storage.session` was introduced in that release. Extension API calls also reset service-worker lifetime timers starting in Chrome 110. ZeuTab conservatively declares Chrome 115 as its supported minimum: it is an older milestone with a reproducibly available Chrome for Testing build (115.0.5790.170). CI runs the event characterization and extracted-package product E2E on that exact minimum milestone in addition to current stable. Each run checks the actual browser version against the manifest; the minimum job rejects a silent fallback to a newer version. The old test browser is used only with isolated synthetic fixtures, not for real browsing. Compatibility evidence is for the tested versions and Linux automation environment; keep Chrome updated, and do not infer independent qualification of every intervening patch, OS, or other Chromium browser.
+The API floor is Chrome 102 because `storage.session` was introduced in that release. Extension API calls also reset service-worker lifetime timers starting in Chrome 110. ZeuTab conservatively declares Chrome 115 as its supported minimum: it is an older milestone with a reproducibly available Chrome for Testing build (115.0.5790.170). CI runs the event characterization and extracted-package product E2E (`--verify-without-dist`) on that exact minimum milestone in addition to current stable. Each run checks the actual browser version against the manifest via `scripts/check-chrome-version.mjs`; the minimum job rejects a silent fallback to a newer version. The old test browser is used only with isolated synthetic fixtures, not for real browsing. Compatibility evidence is for the tested versions and Linux automation environment; keep Chrome updated, and do not infer independent qualification of every intervening patch, OS, or other Chromium browser.
 
 Official references:
 - <https://developer.chrome.com/docs/extensions/reference/api/storage/>
@@ -211,13 +230,15 @@ Official references:
 Current CI includes:
 
 - package install,
+- Chrome binary version verification (`scripts/check-chrome-version.mjs`),
+- dependency audit (`npm audit --audit-level=moderate`),
 - icon/package asset check,
 - ESLint,
 - strict TypeScript checking (including compile-time contract checks),
-- full Vitest suite,
-- real-Chrome event characterization,
-- built-tree real-Chrome product E2E,
-- packaged release-artifact validation and real-Chrome product E2E from the isolated extracted release root.
+- full Vitest suite (including `tests/background.test.js` entry-point/consent-version checks and `tests/privacy-contract.test.js` shift-left manifest/locale/code/disclosure checks),
+- real-Chrome event characterization (all 4 suites in `test:event-model`),
+- built-tree real-Chrome product E2E (all 3 suites in `test:product-e2e`),
+- packaged release-artifact validation and real-Chrome product E2E from the isolated extracted release root with `--verify-without-dist`.
 
 Production TypeScript is checked in strict mode, with additional checks for unchecked indexed access, exact optional properties, return paths, switch fallthrough, overrides, index-signature access, and unused declarations/parameters. ESLint rejects explicit `any` and non-null assertions in project TypeScript. The worker project (`tsconfig.json`) exposes WebWorker globals only; the consent-page project (`tsconfig.ui.json`) exposes DOM globals only. Shared modules are compiled with the same language and strictness settings. Separate no-emit type tests check these boundaries, including errors that must remain errors. `skipLibCheck` stays enabled for third-party declaration files; production source and type tests are still checked. The unit suite imports the emitted JavaScript, preserving runtime regression coverage. A repo-wide Prettier gate remains a separate decision.
 
